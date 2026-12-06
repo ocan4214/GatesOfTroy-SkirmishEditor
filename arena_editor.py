@@ -19,7 +19,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from common import (ARENA, BG, BUILD, CARD_H, CARD_W, DIM, ENEMY_POS, ENEMY_SIDE, EVENT_PARTS, GOLD, MAPNAMES,
                     MAPNAMES_LINE, MAX_SQUADS, PANEL, PLAYER_POS, PLAYER_SIDE, PRESET_DIR, SKIP_FILES, TEMPLATE, TEXT,
-                    Icons, ensure_icons, load_culture_map, load_proxies, load_side_types, load_squad_stats, pretty,
+                    SIZE_KEY, SIZE_MAX, Icons, ensure_icons, read_tweak, write_tweak, load_culture_map, load_proxies, load_side_types, load_squad_stats, pretty,
                     read_text, write_text)
 from stats_editor import StatsEditor
 
@@ -187,7 +187,9 @@ class ArmyStrip(tk.Frame):
                 c.create_rectangle(x, y, x + CARD_W, y + CARD_H, outline="#e0603a", width=2)
 
         men = [int(self.app.stats.get(self.real(p), {}).get("Men", "0") or 0) for p in self.squads]
-        self.count.config(text=f"{len(self.squads)}/{self.app.limit()} squads   ·   {sum(men)} men")
+        f = self.app.men_factor()
+        in_game = f"{round(sum(men) * f)} men in game" if f else "men in game: level not tested"
+        self.count.config(text=f"{len(self.squads)}/{self.app.limit()} squads   ·   {sum(men)} men in file   ·   {in_game}")
         types = {}
         for p in self.squads:
             t = self.app.stats.get(self.real(p), {}).get("Type", "?")
@@ -226,6 +228,11 @@ class App(tk.Tk):
 
         self.proxies = load_proxies()
         self.max_squads = tk.IntVar(value=MAX_SQUADS)
+        try:
+            level = int(read_tweak(SIZE_KEY, "0"))
+        except ValueError:
+            level = 0
+        self.size_level = tk.IntVar(value=max(0, min(SIZE_MAX, level)))
         self.side_types = load_side_types()
         self.stats = load_squad_stats()
         self._cultures = {}
@@ -320,7 +327,14 @@ class App(tk.Tk):
         tk.Label(lim, text="Squads per army:", bg=BG, fg=TEXT).pack(side="left")
         tk.Spinbox(lim, from_=1, to=MAX_SQUADS, textvariable=self.max_squads, width=3, bg="#3a3226", fg=TEXT,
                    buttonbackground=PANEL, relief="flat", command=self.on_limit_change).pack(side="left", padx=4)
-        tk.Label(lim, text=f"(the game only uses the first {MAX_SQUADS}; see TODO.md)", bg=BG, fg=DIM).pack(side="left")
+        tk.Label(lim, text=f"(max {MAX_SQUADS})", bg=BG, fg=DIM).pack(side="left")
+        size = tk.Frame(opts, bg=BG)
+        size.pack(side="left", padx=(0, 16))
+        tk.Label(size, text="Starting squad size:", bg=BG, fg=TEXT).pack(side="left")
+        tk.Spinbox(size, from_=0, to=SIZE_MAX, textvariable=self.size_level, width=2, bg="#3a3226", fg=TEXT,
+                   buttonbackground=PANEL, relief="flat", state="readonly", readonlybackground="#3a3226",
+                   command=self.on_size_change).pack(side="left", padx=4)
+        tk.Label(size, text=f"(0 = half, {SIZE_MAX} = full men)", bg=BG, fg=DIM).pack(side="left")
         tk.Checkbutton(opts, text="Enemy holds position (passive)", variable=self.passive, bg=BG, fg=TEXT,
                        selectcolor="#3a3226", activebackground=BG, activeforeground=TEXT).pack(side="left")
 
@@ -350,6 +364,22 @@ class App(tk.Tk):
             return max(1, min(MAX_SQUADS, int(self.max_squads.get())))
         except (tk.TclError, ValueError):
             return MAX_SQUADS
+
+    def men_factor(self):
+        """Share of Squads.txt "Men" a squad has in the game, or None if not known for this level."""
+        return {0: 0.5, SIZE_MAX: 1.0}.get(self.size_level.get())
+
+    def on_size_change(self):
+        level = self.size_level.get()
+        try:
+            write_tweak(SIZE_KEY, level)
+        except Exception as e:
+            messagebox.showerror("Error", f"Could not update Tweaks.txt: {e}")
+            return
+        known = "" if self.men_factor() else " Levels 1-4 have not been tested yet."
+        self.status(f"Tweaks.txt: {SIZE_KEY} = {level}. Restart the game to apply; this affects every map.{known}")
+        self.player.redraw()
+        self.enemy.redraw()
 
     def on_limit_change(self):
         self.player.redraw()

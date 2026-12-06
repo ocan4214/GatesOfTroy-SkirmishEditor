@@ -107,6 +107,39 @@ def pretty(name):
     return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)
 
 
+# ---------------------------------------------------------------- Tweaks.txt
+TWEAKS = os.path.join(DATA, "Tweaks.txt")
+
+
+def read_tweak(key, default=None):
+    """First value of an active (not commented out) Tweaks.txt line."""
+    for line in read_text(TWEAKS).splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].lower() == key.lower():
+            return parts[1]
+    return default
+
+
+def write_tweak(key, value):
+    """Replaces the value of an existing Tweaks.txt line; backs the file up once first."""
+    text = read_text(TWEAKS)
+    pattern = re.compile(r"^(\s*" + re.escape(key) + r"\s+)(\S+)", re.IGNORECASE | re.MULTILINE)
+    if not pattern.search(text):
+        raise KeyError(f"Tweaks.txt has no '{key}' line")
+    backup = TWEAKS + ".arena_backup"
+    if not os.path.exists(backup):
+        with open(backup, "wb") as f:
+            f.write(text.encode(ENC))
+    write_text(TWEAKS, pattern.sub(lambda m: m.group(1) + str(value), text, count=1))
+
+
+# StartingArmySize: the upgrade level armies start with. Tested in the game on 2026-12-06:
+# level 0 gives squads half of their Squads.txt "Men", level 5 gives the full number.
+# Levels 1-4 were not tested (the Supply Depot buildings have SquadScale 1-5).
+SIZE_KEY = "StartingArmySize"
+SIZE_MAX = 5
+
+
 # ---------------------------------------------------------------- icons
 def read_rez(path, wanted):
     """Data.REZ: [4 bytes ?][4-byte count][4 bytes ?] + 24-byte entries + name table.
