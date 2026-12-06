@@ -20,7 +20,7 @@ SQUADS = os.path.join(DATA, "Squads.txt")
 FIELD_BG = "#3a3226"
 CHANGED = "#f0c040"  # value differs from the original game file
 
-RESOURCES = ["Gold", "Food", "Wood", "Build. mat.", "Copper", "Tin", "Horses", "Gems", "Inc"]
+from datafile import RESOURCES  # noqa: E402  (the order the game really uses)
 
 # (key, label, kind) - kind: int, type, building, flag
 GROUPS = [
