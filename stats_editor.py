@@ -478,6 +478,12 @@ class StatsEditor(tk.Frame):
                   font=("Segoe UI", 10, "bold")).grid(row=6, column=2, sticky="e")
         tk.Button(win, text="Cancel", command=win.destroy, relief="flat", padx=14, pady=4, bg=FIELD_BG,
                   fg=TEXT).grid(row=6, column=1, sticky="e")
+        # centre the dialog over the main window
+        top = self.winfo_toplevel()
+        win.update_idletasks()
+        x = top.winfo_rootx() + (top.winfo_width() - win.winfo_width()) // 2
+        y = top.winfo_rooty() + (top.winfo_height() - win.winfo_height()) // 2
+        win.geometry(f"+{max(0, x)}+{max(0, y)}")
         win.grab_set()
 
     def has_unsaved(self):
