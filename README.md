@@ -6,6 +6,8 @@ battles. You do not have to play a campaign to reach the fight.
 
 It works by writing the game's own plain-text data files. The game itself is not changed.
 
+![Arena tab: two armies, walls level 3 and forest terrain](docs/screenshots/arena_tab.png)
+
 ## Requirements
 
 - Gates of Troy (Steam version, Windows), installed and owned by you
@@ -49,6 +51,8 @@ keeps them in `icons/`. This takes a few seconds and only happens once.
 ### Unit stats tab: edit units
 
 Edits `data/Squads.txt`, the file that holds every unit's stats.
+
+![Unit stats tab: the Spartan Hoplite's stats](docs/screenshots/unit_stats_tab.png)
 
 - **General**: type, men, rating, battle rating, speed, scouting, training.
 - **Melee**: chance to hit, damage, agility, armour, shot armour, disorder penalty, trample.
@@ -98,10 +102,13 @@ See [TODO.md](TODO.md) for test notes and open questions.
 - This is an **unofficial fan project**. It is not made, endorsed or supported by the
   developers or publishers of Gates of Troy (Slitherine) or by Valve/Steam.
   *Gates of Troy* and all related names and trademarks belong to their owners.
-- **No game content is included or distributed.** The repository has only the editor's own
-  source code. Unit icons are read from your own installed copy at run time and kept on
-  your computer only. The `icons/` folder is excluded from the repository and must not be
-  shared.
+- **No game files are included or distributed.** The repository has the editor's own
+  source code and two screenshots of it. Unit icons are read from your own installed copy
+  at run time and kept on your computer only. The `icons/` folder is excluded from the
+  repository and must not be shared.
+- The screenshots in `docs/screenshots/` show the editor with unit artwork from the game.
+  They are only there to show what the tool looks like. The artwork belongs to its owners,
+  and the screenshots will be removed on request.
 - **You need your own legal copy of the game** to use the editor.
 - **No copy protection is bypassed.** The editor does not change, patch, unpack or
   decrypt `Troy.exe` or any other program file. It only edits the plain-text data files
