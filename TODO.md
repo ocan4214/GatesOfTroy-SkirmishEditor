@@ -21,5 +21,8 @@
 - Tested 2026-12-06: level 0 gives 50% of `Men`, level 4 gives 90% (Eastern Shielded
   Archers 64 -> 57), level 5 gives 100%. This fits "(5 + level) tenths, rounded down",
   which the editor now uses for "men in game".
-- Levels 1-3 were not checked one by one, and values above 5 (bigger than `Men`?)
-  were not tried.
+- Levels 1-3 were not checked one by one.
+- Values above 5 do not work: at level 10 (tested 2026-12-06) the player's Eastern
+  Shielded Archers (Men 64) had 1 man each and the enemy's Eastern Bowmen (Men 80)
+  had 152 each. The game seems to read past the end of its 0-5 table, so the
+  editor keeps the setting at 0-5. Bigger squads need a higher `Men` instead.
