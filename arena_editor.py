@@ -113,6 +113,26 @@ def paint_terrain(data, code):
     return bytes(out)
 
 
+def paint_tile_zones(map_res, zones, code):
+    """Returns TileZones.res bytes with the map tiles around both armies set to code.
+
+    Map.res: u2 width, u2 height, then a u2 map-tile index per cell. TileZones.res: u4 count,
+    then a u4 terrain code per map tile. A map tile can be shared with other cells, which then
+    change too; that is harmless on the arena map as only land tiles are touched."""
+    w, h = struct.unpack_from("<HH", map_res)
+    cells = struct.unpack_from(f"<{w * h}H", map_res, 4)
+    count = struct.unpack_from("<I", zones)[0]
+    tz = list(struct.unpack_from(f"<{count}I", zones, 4))
+    xs = [PLAYER_POS[0], ENEMY_POS[0]]
+    ys = [PLAYER_POS[1], ENEMY_POS[1]]
+    for y in range(max(0, min(ys) - TERRAIN_AREA), min(h, max(ys) + TERRAIN_AREA + 1)):
+        for x in range(max(0, min(xs) - TERRAIN_AREA), min(w, max(xs) + TERRAIN_AREA + 1)):
+            t = cells[y * w + x]
+            if t < count and tz[t] in LAND:
+                tz[t] = code
+    return struct.pack(f"<I{count}I", count, *tz) + zones[4 + 4 * count:]
+
+
 def generate(player, enemy, player_type, enemy_type, enemy_passive, walls=0, terrain=None):
     if not os.path.isdir(TEMPLATE):
         raise RuntimeError(f"Template map not found: {TEMPLATE}")
@@ -132,6 +152,13 @@ def generate(player, enemy, player_type, enemy_type, enemy_passive, walls=0, ter
             data = f.read()
         with open(tpath, "wb") as f:
             f.write(paint_terrain(data, terrain))
+        zpath = os.path.join(ARENA, "TileZones.res")
+        with open(os.path.join(ARENA, "Map.res"), "rb") as f:
+            map_res = f.read()
+        with open(zpath, "rb") as f:
+            zones = f.read()
+        with open(zpath, "wb") as f:
+            f.write(paint_tile_zones(map_res, zones, terrain))
 
     if walls:
         cities_path = os.path.join(ARENA, "cities.txt")
