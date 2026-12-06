@@ -10,177 +10,18 @@ Unit icons are extracted once from the game's Data.REZ archive and saved
 as PNG files in the icons/ folder (this requires Pillow).
 """
 
-import io
 import json
 import os
 import re
 import shutil
-import struct
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-ENC = "latin-1"  # game files are single-byte text; keep them byte for byte
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-GAME_DIR = os.path.dirname(HERE)
-DATA = os.path.join(GAME_DIR, "data")
-REZ = os.path.join(GAME_DIR, "Data.REZ")
-MAPS = os.path.join(DATA, "maps")
-TEMPLATE = os.path.join(MAPS, "Tutorial")
-ARENA_NAME = "Arena"
-ARENA = os.path.join(MAPS, ARENA_NAME)
-MAPNAMES = os.path.join(DATA, "MapNames.txt")
-MAPNAMES_LINE = "@" + ARENA_NAME + " 0"
-PRESET_DIR = os.path.join(HERE, "presets")
-ICON_DIR = os.path.join(HERE, "icons")
-
-# Two adjacent plains tiles on the Tutorial map (terrain.dat value 0).
-PLAYER_POS = (18, 8)
-ENEMY_POS = (19, 8)
-PLAYER_SIDE = 0  # the player's side on the Tutorial map (SetSideAsDefault)
-ENEMY_SIDE = 1
-MAX_SQUADS = 16  # largest army size in the game's own scenarios
-
-SKIP_FILES = {"tutorial.txt", "tutorialdoc.txt", "eventtutorial.txt"}
-EVENT_PARTS = ["EventStart.txt", "EventTechnology.txt", "EventHarvest.txt", "EventEnd.txt"]
-
-# Colours that resemble the game's interface
-BG = "#1e1a14"
-PANEL = "#2b251c"
-GOLD = "#c9a24a"
-TEXT = "#e8dcc0"
-DIM = "#8c7f66"
-CARD_W, CARD_H = 39, 104  # UIIcons card (the in-game army strip)
-BUILD = 104  # square BuildIcons image
-
-
-# ---------------------------------------------------------------- reading files
-def read_text(path):
-    with open(path, "rb") as f:
-        return f.read().decode(ENC)
-
-
-def write_text(path, text):
-    with open(path, "wb") as f:
-        f.write(text.encode(ENC))
-
-
-def load_proxies():
-    """Squad names that are valid in armies.txt (P_...)."""
-    out = []
-    for line in read_text(os.path.join(DATA, "ProxySquad.txt")).splitlines():
-        line = line.strip()
-        if line.startswith("P_"):
-            name = line.split()[0]
-            if name not in out:
-                out.append(name)
-    return out
-
-
-def load_side_types():
-    """Cultures known to the template map (AddSideType)."""
-    out = []
-    for line in read_text(os.path.join(TEMPLATE, "sides.txt")).splitlines():
-        m = re.match(r"\s*AddSideType\s+(\w+)", line)
-        if m:
-            out.append(m.group(1))
-    return out
-
-
-def load_culture_map(side_type):
-    """Which real squad each P_ name becomes for a culture."""
-    path = os.path.join(DATA, "Sides", side_type, "squadtypes.txt")
-    out = {}
-    if not os.path.exists(path):
-        return out
-    for line in read_text(path).splitlines():
-        parts = line.split()
-        if len(parts) >= 2 and parts[0].startswith("P_"):
-            out[parts[0]] = parts[1]
-    return out
-
-
-def load_squad_stats():
-    """Squads.txt: squad name -> {Type, Men, Rating, IconID, ...}."""
-    stats, cur = {}, None
-    for line in read_text(os.path.join(DATA, "Squads.txt")).splitlines():
-        parts = line.split()
-        if len(parts) < 2:
-            continue
-        key, val = parts[0], parts[1]
-        if key == "Name":
-            cur = stats.setdefault(val, {})
-        elif cur is not None and key in ("Type", "Men", "Rating", "BattleRating", "Speed", "IconID") and key not in cur:
-            cur[key] = val
-    return stats
-
-
-def pretty(name):
-    """'LeatherTunicHoplite' -> 'Leather Tunic Hoplite'."""
-    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)
-
-
-# ---------------------------------------------------------------- icons
-def read_rez(path, wanted):
-    """Data.REZ: [4 bytes ?][4-byte count][4 bytes ?] + 24-byte entries + name table.
-    Entry: data offset, size, 0, ?, ?, end offset of the name in the name table."""
-    with open(path, "rb") as f:
-        b = f.read()
-    count = struct.unpack_from("<I", b, 4)[0]
-    names_base = 12 + count * 24
-    prev = 0
-    for i in range(count):
-        off, size, _z, _a, _c, name_end = struct.unpack_from("<6I", b, 12 + i * 24)
-        name = b[names_base + prev: names_base + name_end].rstrip(b"\0").decode(ENC)
-        prev = name_end
-        if wanted(name):
-            yield name, b[off: off + size]
-
-
-def ensure_icons():
-    """Extracts the cards into icons/ once. Returns True on success."""
-    marker = os.path.join(ICON_DIR, ".done")
-    if os.path.exists(marker):
-        return True
-    try:
-        from PIL import Image
-    except ImportError:
-        return False
-    for sub in ("card", "card_red", "build"):
-        os.makedirs(os.path.join(ICON_DIR, sub), exist_ok=True)
-
-    def wanted(n):
-        n = n.lower()
-        return n.endswith(".pcx") and ("\\uiicons\\" in n or "\\buildicons\\" in n)
-
-    for name, data in read_rez(REZ, wanted):
-        key = os.path.basename(name.replace("\\", "/"))[:-4].upper()
-        im = Image.open(io.BytesIO(data)).convert("RGB")
-        if "\\buildicons\\" in name.lower():
-            im.save(os.path.join(ICON_DIR, "build", key + ".png"))
-        elif im.size == (CARD_W, CARD_H * 2):  # top: normal, bottom: red (selected)
-            im.crop((0, 0, CARD_W, CARD_H)).save(os.path.join(ICON_DIR, "card", key + ".png"))
-            im.crop((0, CARD_H, CARD_W, CARD_H * 2)).save(os.path.join(ICON_DIR, "card_red", key + ".png"))
-    open(marker, "w").close()
-    return True
-
-
-class Icons:
-    """PhotoImage cache (Tk images disappear unless a reference is kept)."""
-
-    def __init__(self, enabled):
-        self.enabled = enabled
-        self.cache = {}
-
-    def get(self, kind, icon_id):
-        if not self.enabled or not icon_id:
-            return None
-        key = (kind, icon_id.upper())
-        if key not in self.cache:
-            path = os.path.join(ICON_DIR, kind, icon_id.upper() + ".png")
-            self.cache[key] = tk.PhotoImage(file=path) if os.path.exists(path) else None
-        return self.cache[key]
-
+from common import (ARENA, BG, BUILD, CARD_H, CARD_W, DIM, ENEMY_POS, ENEMY_SIDE, EVENT_PARTS, GOLD, MAPNAMES,
+                    MAPNAMES_LINE, MAX_SQUADS, PANEL, PLAYER_POS, PLAYER_SIDE, PRESET_DIR, SKIP_FILES, TEMPLATE, TEXT,
+                    Icons, ensure_icons, load_culture_map, load_proxies, load_side_types, load_squad_stats, pretty,
+                    read_text, write_text)
+from stats_editor import StatsEditor
 
 # ---------------------------------------------------------------- scenario generation
 def build_armies_txt(player, enemy):
@@ -263,6 +104,7 @@ class ArmyStrip(tk.Frame):
     """An army strip of unit cards side by side, as in the game."""
 
     PAD = 3
+    PER_ROW = 16  # cards per row; a larger army limit adds rows
 
     def __init__(self, master, app, title, default_type, accent):
         super().__init__(master, bg=PANEL, highlightthickness=1, highlightbackground=GOLD, padx=10, pady=8)
@@ -281,7 +123,7 @@ class ArmyStrip(tk.Frame):
         self.count = tk.Label(head, text="", bg=PANEL, fg=TEXT)
         self.count.pack(side="right")
 
-        w = MAX_SQUADS * (CARD_W + self.PAD) + self.PAD
+        w = self.PER_ROW * (CARD_W + self.PAD) + self.PAD
         self.canvas = tk.Canvas(self, width=w, height=CARD_H + 2 * self.PAD, bg="#0f0d0a", highlightthickness=0)
         self.canvas.pack(pady=(8, 4), anchor="w")
         self.canvas.bind("<Motion>", self.on_motion)
@@ -298,9 +140,9 @@ class ArmyStrip(tk.Frame):
         return self.app.culture(self.side_type.get()).get(proxy, proxy[2:])
 
     def add(self, proxy, n=1):
-        room = MAX_SQUADS - len(self.squads)
+        room = self.app.limit() - len(self.squads)
         if room <= 0:
-            self.app.status(f"Army is full: at most {MAX_SQUADS} squads.")
+            self.app.status(f"Army is full: at most {self.app.limit()} squads.")
             return
         self.squads += [proxy] * min(n, room)
         self.redraw()
@@ -310,16 +152,24 @@ class ArmyStrip(tk.Frame):
         self.redraw()
 
     # -- drawing
-    def slot_at(self, x):
-        i = int((x - self.PAD) // (CARD_W + self.PAD))
-        return i if 0 <= i < len(self.squads) else None
+    def slot_xy(self, i):
+        row, col = divmod(i, self.PER_ROW)
+        return self.PAD + col * (CARD_W + self.PAD), self.PAD + row * (CARD_H + self.PAD)
+
+    def slot_at(self, x, y):
+        col = int((x - self.PAD) // (CARD_W + self.PAD))
+        row = int((y - self.PAD) // (CARD_H + self.PAD))
+        i = row * self.PER_ROW + col
+        return i if 0 <= col < self.PER_ROW and 0 <= i < len(self.squads) else None
 
     def redraw(self):
         c = self.canvas
         c.delete("all")
-        for i in range(MAX_SQUADS):
-            x = self.PAD + i * (CARD_W + self.PAD)
-            y = self.PAD
+        limit = self.app.limit()
+        rows = max(1, -(-max(limit, len(self.squads)) // self.PER_ROW))
+        c.configure(height=rows * (CARD_H + self.PAD) + self.PAD)
+        for i in range(max(limit, len(self.squads))):
+            x, y = self.slot_xy(i)
             if i < len(self.squads):
                 real = self.real(self.squads[i])
                 icon_id = self.app.stats.get(real, {}).get("IconID")
@@ -333,9 +183,11 @@ class ArmyStrip(tk.Frame):
                                   width=CARD_W - 2, font=("Segoe UI", 7))
             else:
                 c.create_rectangle(x, y, x + CARD_W, y + CARD_H, fill="#14110d", outline="#3a3226")
+            if i >= MAX_SQUADS and i < len(self.squads):  # beyond the game's own 16: mark as experimental
+                c.create_rectangle(x, y, x + CARD_W, y + CARD_H, outline="#e0603a", width=2)
 
         men = [int(self.app.stats.get(self.real(p), {}).get("Men", "0") or 0) for p in self.squads]
-        self.count.config(text=f"{len(self.squads)}/{MAX_SQUADS} squads   ·   {sum(men)} men")
+        self.count.config(text=f"{len(self.squads)}/{self.app.limit()} squads   ·   {sum(men)} men")
         types = {}
         for p in self.squads:
             t = self.app.stats.get(self.real(p), {}).get("Type", "?")
@@ -352,10 +204,10 @@ class ArmyStrip(tk.Frame):
             self.app.describe(self.real(self.squads[i]), "Click: remove")
 
     def on_motion(self, e):
-        self.set_hover(self.slot_at(e.x))
+        self.set_hover(self.slot_at(e.x, e.y))
 
     def on_click(self, e):
-        i = self.slot_at(e.x)
+        i = self.slot_at(e.x, e.y)
         if i is not None:
             del self.squads[i]
             self.hover = None
@@ -369,10 +221,11 @@ class App(tk.Tk):
         super().__init__()
         self.title("Gates of Troy - Battle Arena Editor")
         self.configure(bg=BG)
-        self.geometry("1260x720")
-        self.minsize(1200, 660)
+        self.geometry("1300x800")
+        self.minsize(1240, 760)
 
         self.proxies = load_proxies()
+        self.max_squads = tk.IntVar(value=MAX_SQUADS)
         self.side_types = load_side_types()
         self.stats = load_squad_stats()
         self._cultures = {}
@@ -388,8 +241,15 @@ class App(tk.Tk):
         style.configure("TCombobox", fieldbackground="#3a3226", background=PANEL, foreground=TEXT)
         style.map("TCombobox", fieldbackground=[("readonly", "#3a3226")], foreground=[("readonly", TEXT)])
 
-        root = tk.Frame(self, bg=BG, padx=10, pady=10)
-        root.pack(fill="both", expand=True)
+        style.configure("TNotebook", background=BG, borderwidth=0)
+        style.configure("TNotebook.Tab", background=PANEL, foreground=TEXT, padding=(16, 6),
+                        font=("Georgia", 11, "bold"))
+        style.map("TNotebook.Tab", background=[("selected", GOLD)], foreground=[("selected", "#1e1a14")])
+        self.tabs = ttk.Notebook(self)
+        self.tabs.pack(fill="both", expand=True)
+
+        root = tk.Frame(self.tabs, bg=BG, padx=10, pady=10)
+        self.tabs.add(root, text="Arena")
 
         # ---- left: unit catalogue
         left = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground=GOLD, padx=8, pady=8)
@@ -452,8 +312,16 @@ class App(tk.Tk):
 
         bottom = tk.Frame(right, bg=BG)
         bottom.pack(side="bottom", fill="x")
+        opts = tk.Frame(right, bg=BG)  # options row above the buttons
+        opts.pack(side="bottom", fill="x", pady=(0, 8))
         self.passive = tk.BooleanVar(value=True)
-        tk.Checkbutton(bottom, text="Enemy holds position (passive)", variable=self.passive, bg=BG, fg=TEXT,
+        lim = tk.Frame(opts, bg=BG)
+        lim.pack(side="left", padx=(0, 16))
+        tk.Label(lim, text="Squads per army:", bg=BG, fg=TEXT).pack(side="left")
+        tk.Spinbox(lim, from_=1, to=MAX_SQUADS, textvariable=self.max_squads, width=3, bg="#3a3226", fg=TEXT,
+                   buttonbackground=PANEL, relief="flat", command=self.on_limit_change).pack(side="left", padx=4)
+        tk.Label(lim, text=f"(the game only uses the first {MAX_SQUADS}; see TODO.md)", bg=BG, fg=DIM).pack(side="left")
+        tk.Checkbutton(opts, text="Enemy holds position (passive)", variable=self.passive, bg=BG, fg=TEXT,
                        selectcolor="#3a3226", activebackground=BG, activeforeground=TEXT).pack(side="left")
 
         def btn(text, cmd, primary=False):
@@ -471,6 +339,34 @@ class App(tk.Tk):
         if not self.icons.enabled:
             self.status("Icons could not be loaded (Pillow may be missing: pip install pillow). Using text cards.")
         self.fill_catalog()
+
+        self.stats_tab = StatsEditor(self.tabs, self)
+        self.tabs.add(self.stats_tab, text="Unit stats")
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    def limit(self):
+        """Squads allowed per army, from the spinbox (1-16: the game drops any beyond 16)."""
+        try:
+            return max(1, min(MAX_SQUADS, int(self.max_squads.get())))
+        except (tk.TclError, ValueError):
+            return MAX_SQUADS
+
+    def on_limit_change(self):
+        self.player.redraw()
+        self.enemy.redraw()
+
+    def on_stats_saved(self):
+        """Squads.txt changed on disk: refresh the numbers the arena tab shows."""
+        self.stats = load_squad_stats()
+        self.fill_catalog()
+        self.player.redraw()
+        self.enemy.redraw()
+
+    def on_close(self):
+        if self.stats_tab.has_unsaved() and not messagebox.askyesno(
+                "Unsaved changes", "You have unsaved unit stat changes. Quit without saving?"):
+            return
+        self.destroy()
 
     # -- helpers
     def culture(self, side_type):
@@ -593,6 +489,7 @@ class App(tk.Tk):
             "player": {"type": self.player.side_type.get(), "squads": self.player.squads},
             "enemy": {"type": self.enemy.side_type.get(), "squads": self.enemy.squads},
             "enemy_passive": self.passive.get(),
+            "squads_per_army": self.limit(),
         }
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
@@ -608,6 +505,8 @@ class App(tk.Tk):
             panel.squads = [s for s in data[key]["squads"] if s in self.proxies][:MAX_SQUADS]
             panel.redraw()
         self.passive.set(data.get("enemy_passive", True))
+        self.max_squads.set(min(MAX_SQUADS, data.get("squads_per_army", MAX_SQUADS)))
+        self.on_limit_change()
         self.fill_catalog()
 
 
