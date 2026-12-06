@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -89,7 +90,30 @@ def siege_city_block(walls):
     ])
 
 
-def generate(player, enemy, player_type, enemy_type, enemy_passive, walls=0):
+# Battlefield terrain: codes of terrain.dat (from the Spartan Map Editor source, globalDefs.h).
+# Only passable land types; mountains, sea and rivers cost 1000 movement in UnitSpds.txt.
+TERRAINS = (("Map default", None), ("Grass", 0), ("Forest", 2), ("Desert", 3), ("Swamp", 5),
+            ("Hills", 7), ("Dunes", 8))
+TERRAIN_NAMES = tuple(n for n, _ in TERRAINS)
+LAND = {0, 2, 3, 5, 7, 8, 10}  # tiles that may be repainted (never water, mountains, rivers)
+TERRAIN_AREA = 2  # repaint this many tiles around both armies
+
+
+def paint_terrain(data, code):
+    """Returns terrain.dat bytes with the land around both armies set to code."""
+    w, h = struct.unpack_from("<ii", data)
+    out = bytearray(data)
+    xs = [PLAYER_POS[0], ENEMY_POS[0]]
+    ys = [PLAYER_POS[1], ENEMY_POS[1]]
+    for y in range(max(0, min(ys) - TERRAIN_AREA), min(h, max(ys) + TERRAIN_AREA + 1)):
+        for x in range(max(0, min(xs) - TERRAIN_AREA), min(w, max(xs) + TERRAIN_AREA + 1)):
+            i = 8 + y * w + x
+            if out[i] in LAND:
+                out[i] = code
+    return bytes(out)
+
+
+def generate(player, enemy, player_type, enemy_type, enemy_passive, walls=0, terrain=None):
     if not os.path.isdir(TEMPLATE):
         raise RuntimeError(f"Template map not found: {TEMPLATE}")
     if os.path.isdir(ARENA):
@@ -101,6 +125,13 @@ def generate(player, enemy, player_type, enemy_type, enemy_passive, walls=0):
             shutil.copy2(src, os.path.join(ARENA, name))
 
     write_text(os.path.join(ARENA, "armies.txt"), build_armies_txt(player, enemy))
+
+    if terrain is not None:
+        tpath = os.path.join(ARENA, "terrain.dat")
+        with open(tpath, "rb") as f:
+            data = f.read()
+        with open(tpath, "wb") as f:
+            f.write(paint_terrain(data, terrain))
 
     if walls:
         cities_path = os.path.join(ARENA, "cities.txt")
@@ -359,12 +390,20 @@ class App(tk.Tk):
         tk.Label(size, text=f"(0 = 50% ... {SIZE_MAX} = 100% of Men)", bg=BG, fg=DIM).pack(side="left")
         tk.Checkbutton(opts, text="Enemy holds position (passive)", variable=self.passive, bg=BG, fg=TEXT,
                        selectcolor="#3a3226", activebackground=BG, activeforeground=TEXT).pack(side="left")
+        opts2 = tk.Frame(right, bg=BG)  # battlefield row above the options
+        opts2.pack(side="bottom", fill="x", pady=(0, 6))
         self.walls = tk.StringVar(value=WALL_LEVELS[0])
-        wl = tk.Frame(opts, bg=BG)
-        wl.pack(side="left", padx=(16, 0))
+        wl = tk.Frame(opts2, bg=BG)
+        wl.pack(side="left", padx=(0, 16))
         tk.Label(wl, text="Enemy city:", bg=BG, fg=TEXT).pack(side="left")
         ttk.Combobox(wl, textvariable=self.walls, values=WALL_LEVELS, state="readonly",
                      width=20).pack(side="left", padx=4)
+        self.terrain = tk.StringVar(value=TERRAIN_NAMES[0])
+        tl = tk.Frame(opts2, bg=BG)
+        tl.pack(side="left")
+        tk.Label(tl, text="Terrain:", bg=BG, fg=TEXT).pack(side="left")
+        ttk.Combobox(tl, textvariable=self.terrain, values=TERRAIN_NAMES, state="readonly",
+                     width=11).pack(side="left", padx=4)
 
         def btn(text, cmd, primary=False):
             b = tk.Button(bottom, text=text, command=cmd, relief="flat", padx=12, pady=6,
@@ -549,7 +588,8 @@ class App(tk.Tk):
             return
         try:
             generate(self.player.squads, self.enemy.squads, self.player.side_type.get(),
-                     self.enemy.side_type.get(), self.passive.get(), self.wall_level())
+                     self.enemy.side_type.get(), self.passive.get(), self.wall_level(),
+                     dict(TERRAINS).get(self.terrain.get()))
         except Exception as e:
             messagebox.showerror("Error", str(e))
             return
@@ -580,6 +620,7 @@ class App(tk.Tk):
             "enemy_passive": self.passive.get(),
             "squads_per_army": self.limit(),
             "walls": self.wall_level(),
+            "terrain": self.terrain.get(),
         }
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
@@ -598,6 +639,8 @@ class App(tk.Tk):
         self.max_squads.set(min(MAX_SQUADS, data.get("squads_per_army", MAX_SQUADS)))
         w = data.get("walls", 0)
         self.walls.set(WALL_LEVELS[w if 0 <= w < len(WALL_LEVELS) else 0])
+        t = data.get("terrain", TERRAIN_NAMES[0])
+        self.terrain.set(t if t in TERRAIN_NAMES else TERRAIN_NAMES[0])
         self.on_limit_change()
         self.fill_catalog()
 
