@@ -2,8 +2,9 @@
 icons/
 __pycache__/
 *.pyc
-# Personal army setups
+# Personal army setups and mod profiles
 presets/
+profiles/
 
 # Forum post draft and screenshots (contain game icons)
 forum/

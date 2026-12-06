@@ -22,7 +22,11 @@ from common import (ARENA, BG, BUILD, CARD_H, CARD_W, DIM, ENEMY_POS, ENEMY_SIDE
                     MAPNAMES_LINE, MAX_SQUADS, PANEL, PLAYER_POS, PLAYER_SIDE, PRESET_DIR, SKIP_FILES, TEMPLATE, TEXT,
                     BATTLE_MEN_MAX, MEN_MAX, SIZE_KEY, SIZE_MAX, Icons, ensure_icons, read_tweak, write_tweak, load_culture_map, load_proxies, load_side_types, load_squad_stats, pretty,
                     read_text, write_text)
+from buildings_editor import BuildingsTab
+from profiles import ProfilesTab
 from stats_editor import StatsEditor
+from tables_editor import CombatTab, FormationTab, SpeedTab
+from tweaks_editor import TweaksTab
 
 # ---------------------------------------------------------------- scenario generation
 def build_armies_txt(player, enemy):
@@ -443,6 +447,7 @@ class App(tk.Tk):
         btn("Save", self.on_save)
         btn("Load", self.on_load)
         btn("Clear armies", lambda: (self.player.clear(), self.enemy.clear()))
+        btn("Random battle", self.random_battle)
 
         if not self.icons.enabled:
             self.status("Icons could not be loaded (Pillow may be missing: pip install pillow). Using text cards.")
@@ -450,6 +455,21 @@ class App(tk.Tk):
 
         self.stats_tab = StatsEditor(self.tabs, self)
         self.tabs.add(self.stats_tab, text="Unit stats")
+        self.buildings_tab = BuildingsTab(self.tabs, self)
+        self.tabs.add(self.buildings_tab, text="Buildings")
+        self.combat_tab = CombatTab(self.tabs, self)
+        self.tabs.add(self.combat_tab, text="Combat modifiers")
+        self.speed_tab = SpeedTab(self.tabs, self)
+        self.tabs.add(self.speed_tab, text="Unit speeds")
+        self.formation_tab = FormationTab(self.tabs, self)
+        self.tabs.add(self.formation_tab, text="Formations")
+        self.tweaks_tab = TweaksTab(self.tabs, self)
+        self.tabs.add(self.tweaks_tab, text="Tweaks")
+        self.data_tabs = [self.buildings_tab, self.combat_tab, self.speed_tab, self.formation_tab,
+                          self.tweaks_tab]
+        self.profiles_tab = ProfilesTab(self.tabs, self)
+        self.tabs.add(self.profiles_tab, text="Mod profiles")
+        self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.on_tab_change())
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def limit(self):
@@ -507,11 +527,93 @@ class App(tk.Tk):
         self.player.redraw()
         self.enemy.redraw()
 
+    def any_unsaved(self):
+        return self.stats_tab.has_unsaved() or any(t.has_unsaved() for t in self.data_tabs)
+
+    def reload_data(self):
+        """Game files changed on disk (a profile was applied): reload every tab."""
+        self.stats_tab.discard()
+        self.on_stats_saved()
+        for t in self.data_tabs:
+            t.reload()
+        self.on_tweaks_saved()
+
+    def on_tweaks_saved(self):
+        try:
+            level = int(read_tweak(SIZE_KEY, 0))
+        except (TypeError, ValueError):
+            level = 0
+        self.size_level.set(max(0, min(SIZE_MAX, level)))
+        self.player.redraw()
+        self.enemy.redraw()
+
+    def on_tab_change(self):
+        tab = self.nametowidget(self.tabs.select())
+        if tab is self.profiles_tab:
+            self.profiles_tab.refresh(select=self.profiles_tab.selected())
+        elif tab is self.tweaks_tab and not self.tweaks_tab.has_unsaved():
+            self.tweaks_tab.reload()  # the arena tab may have changed StartingArmySize
+
     def on_close(self):
-        if self.stats_tab.has_unsaved() and not messagebox.askyesno(
-                "Unsaved changes", "You have unsaved unit stat changes. Quit without saving?"):
+        unsaved = [name for name, t in (("Unit stats", self.stats_tab), ("Buildings", self.buildings_tab),
+                                        ("Combat modifiers", self.combat_tab), ("Unit speeds", self.speed_tab),
+                                        ("Formations", self.formation_tab), ("Tweaks", self.tweaks_tab))
+                   if t.has_unsaved()]
+        if unsaved and not messagebox.askyesno(
+                "Unsaved changes", f"Unsaved changes in: {', '.join(unsaved)}. Quit without saving?"):
             return
         self.destroy()
+
+    # -- random battle
+    def pool(self, panel):
+        """(proxy, battle rating, men) for every non-hero unit the panel's culture can field."""
+        out = []
+        for real in sorted(set(self.culture(panel.side_type.get()).values()) & set(self.stats)):
+            s = self.stats[real]
+            if s.get("Type") == "Hero":
+                continue
+            try:
+                rating, men = int(s.get("BattleRating", 0)), int(s.get("Men", 0))
+            except ValueError:
+                continue
+            proxy = self.proxy_for(panel, real)
+            if proxy and rating > 0 and men > 0:
+                out.append((proxy, rating, men))
+        return out
+
+    def random_battle(self):
+        """Fills both armies with random units of their cultures, with close total battle ratings
+        and a battle size the game can open."""
+        import random
+        n = self.limit()
+        mine, theirs = self.pool(self.player), self.pool(self.enemy)
+        if not mine or not theirs:
+            messagebox.showwarning("Random battle", "One of the cultures has no units to choose from.")
+            return
+        best = None
+        for _ in range(60):
+            a = [random.choice(mine) for _ in range(n)]
+            ra = sum(u[1] for u in a)
+            ma = sum(self.men_in_game(u[2]) for u in a)
+            for _ in range(200):
+                b = [random.choice(theirs) for _ in range(n)]
+                if ma + sum(self.men_in_game(u[2]) for u in b) > BATTLE_MEN_MAX:
+                    continue
+                diff = abs(ra - sum(u[1] for u in b)) / max(ra, 1)
+                if best is None or diff < best[0]:
+                    best = (diff, a, b)
+            if best and best[0] < 0.01:
+                break
+        if best is None:
+            messagebox.showwarning("Random battle", f"Could not find armies under {BATTLE_MEN_MAX} men. "
+                                   "Lower 'Squads per army' and try again.")
+            return
+        _, a, b = best
+        for panel, units in ((self.player, a), (self.enemy, b)):
+            panel.squads = [u[0] for u in sorted(units, key=lambda u: -u[1])]
+            panel.redraw()
+        self.status(f"Random battle: battle rating {sum(u[1] for u in a)} vs {sum(u[1] for u in b)} "
+                    f"({best[0] * 100:.1f}% apart). Click again for another draw.")
 
     # -- helpers
     def culture(self, side_type):
