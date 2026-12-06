@@ -1,0 +1,6 @@
+# Icons are extracted from the game's Data.REZ on first run; they are game assets.
+icons/
+__pycache__/
+*.pyc
+# Personal army setups
+presets/
