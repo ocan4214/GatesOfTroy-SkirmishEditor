@@ -19,7 +19,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from common import (ARENA, BG, BUILD, CARD_H, CARD_W, DIM, ENEMY_POS, ENEMY_SIDE, EVENT_PARTS, GOLD, MAPNAMES,
                     MAPNAMES_LINE, MAX_SQUADS, PANEL, PLAYER_POS, PLAYER_SIDE, PRESET_DIR, SKIP_FILES, TEMPLATE, TEXT,
-                    SIZE_KEY, SIZE_MAX, Icons, ensure_icons, read_tweak, write_tweak, load_culture_map, load_proxies, load_side_types, load_squad_stats, pretty,
+                    BATTLE_MEN_MAX, MEN_MAX, SIZE_KEY, SIZE_MAX, Icons, ensure_icons, read_tweak, write_tweak, load_culture_map, load_proxies, load_side_types, load_squad_stats, pretty,
                     read_text, write_text)
 from stats_editor import StatsEditor
 
@@ -188,6 +188,7 @@ class ArmyStrip(tk.Frame):
 
         men = [int(self.app.stats.get(self.real(p), {}).get("Men", "0") or 0) for p in self.squads]
         in_game = f"{sum(self.app.men_in_game(m) for m in men)} men in game"
+        self.app.check_limits()
         self.count.config(text=f"{len(self.squads)}/{self.app.limit()} squads   ·   {sum(men)} men in file   ·   {in_game}")
         types = {}
         for p in self.squads:
@@ -312,6 +313,9 @@ class App(tk.Tk):
         self.enemy = ArmyStrip(right, self, "Enemy army", "Persian", "#6b8fe0")
         self.enemy.pack(fill="x")
 
+        self.warning = tk.Label(right, text="", bg=BG, fg="#e0603a", anchor="w", justify="left",
+                                wraplength=760, font=("Segoe UI", 10, "bold"))
+        self.warning.pack(fill="x", pady=(12, 0))
         self.info = tk.Label(right, text="", bg=BG, fg=TEXT, anchor="w", justify="left",
                              font=("Segoe UI", 10))
         self.info.pack(fill="x", pady=(12, 0))
@@ -369,6 +373,25 @@ class App(tk.Tk):
         Matches every in-game test so far: (5 + level) tenths of Men, rounded down
         (level 0: 60 -> 30, level 4: 64 -> 57, level 5: 60 -> 60)."""
         return men * (5 + self.size_level.get()) // 10
+
+    def check_limits(self):
+        """Warns about setups that crashed or may crash the game."""
+        if not hasattr(self, "warning"):
+            return []  # still building the window
+        problems = []
+        total = 0
+        for panel in (self.player, self.enemy):
+            for p in panel.squads:
+                real = panel.real(p)
+                m = int(self.stats.get(real, {}).get("Men", "0") or 0)
+                total += self.men_in_game(m)
+                if m > MEN_MAX:
+                    problems.append(f"{pretty(real)} has {m} men (max {MEN_MAX})")
+        if total > BATTLE_MEN_MAX:
+            problems.append(f"{total} men in this battle (the game's battle size is probably {BATTLE_MEN_MAX})")
+        problems = list(dict.fromkeys(problems))
+        self.warning.config(text=("\u26a0 May crash: " + "; ".join(problems)) if problems else "")
+        return problems
 
     def on_size_change(self):
         level = self.size_level.get()
@@ -490,6 +513,10 @@ class App(tk.Tk):
     def on_generate(self):
         if not self.player.squads or not self.enemy.squads:
             messagebox.showwarning("Missing units", "Add at least one squad to each army.")
+            return
+        problems = self.check_limits()
+        if problems and not messagebox.askyesno(
+                "This arena may crash the game", "\n".join(problems) + "\n\nCreate it anyway?"):
             return
         try:
             generate(self.player.squads, self.enemy.squads, self.player.side_type.get(),

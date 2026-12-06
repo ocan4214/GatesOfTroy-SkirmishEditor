@@ -13,7 +13,7 @@ import re
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from common import BG, BUILD, CARD_H, CARD_W, DATA, DIM, GOLD, PANEL, TEXT, pretty, read_text
+from common import BG, BUILD, CARD_H, CARD_W, DATA, DIM, GOLD, MEN_MAX, PANEL, TEXT, pretty, read_text
 from squads_file import SquadFile
 
 SQUADS = os.path.join(DATA, "Squads.txt")
@@ -137,6 +137,10 @@ class Field:
             v = self.var.get().strip()
             if self.kind == "int" and not re.fullmatch(r"-?\d+", v):
                 self.widget.configure(bg="#6a2a20")
+                return
+            if self.key == "Men" and not 1 <= int(v) <= MEN_MAX:
+                self.widget.configure(bg="#6a2a20")
+                ed.status.config(text=f"Men must be 1-{MEN_MAX}: bigger squads can crash the game.", fg=CHANGED)
                 return
             if not v or " " in v:
                 return
@@ -425,7 +429,7 @@ class StatsEditor(tk.Frame):
                 continue
             if skip_heroes and (self.sf.get(name, "Type") or [""])[0] == "Hero":
                 continue
-            new = max(1, round(int(men[0]) * factor))
+            new = max(1, min(MEN_MAX, round(int(men[0]) * factor)))
             if new != int(men[0]):
                 self.sf.set(name, "Men", [str(new)])
                 changed += 1
@@ -453,7 +457,8 @@ class StatsEditor(tk.Frame):
         skip = tk.BooleanVar(value=True)
         tk.Checkbutton(win, text="Skip heroes and leaders (Type Hero, 2 men)", variable=skip, bg=PANEL, fg=TEXT,
                        selectcolor=FIELD_BG, activebackground=PANEL).grid(row=4, column=0, columnspan=3, sticky="w")
-        tk.Label(win, text="Bigger squads mean more soldiers on screen: very large battles may run slowly.\n"
+        tk.Label(win, text=f"Squads are capped at {MEN_MAX} men; more can crash the game.\n"
+                           "Bigger squads mean more soldiers on screen: very large battles may run slowly.\n"
                            "Changes are not written until you press \"Save to game\".",
                  bg=PANEL, fg=DIM, justify="left").grid(row=5, column=0, columnspan=3, sticky="w", pady=(8, 8))
 

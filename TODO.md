@@ -26,3 +26,11 @@
   Shielded Archers (Men 64) had 1 man each and the enemy's Eastern Bowmen (Men 80)
   had 152 each. The game seems to read past the end of its 0-5 table, so the
   editor keeps the setting at 0-5. Bigger squads need a higher `Men` instead.
+
+## Men per squad: limits
+
+- The user found 232 men to be the most a squad will take (2026-12-06). An arena with
+  four 1000-man squads crashed the game while loading. The editor now caps Men at 232.
+- Not yet known: the most men in one battle. 4096 is the default of the commented-out
+  `BATTLESIZE` line in Tweaks.txt; the editor warns above it but this is unconfirmed.
+  Test 16 vs 16 squads of 232 men (7424 men) to find out.

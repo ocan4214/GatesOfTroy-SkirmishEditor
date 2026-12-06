@@ -137,6 +137,12 @@ def write_tweak(key, value):
 # "squad gets (5 + level) tenths of its Squads.txt Men, rounded down": level 0 -> 50%,
 # level 4 -> 90% (64 men -> 57), level 5 -> 100%. Levels 1-3 follow the same line but
 # were not checked one by one. The Supply Depot buildings have SquadScale 1-5.
+# Men per squad: the user found 232 to be the most a squad will take, and an arena
+# with 1000-man squads crashed the game on load (2026-12-06). 4096 is the default of
+# the commented-out BATTLESIZE line in Tweaks.txt, probably the most men in one battle.
+MEN_MAX = 232
+BATTLE_MEN_MAX = 4096
+
 SIZE_KEY = "StartingArmySize"
 SIZE_MAX = 5
 
