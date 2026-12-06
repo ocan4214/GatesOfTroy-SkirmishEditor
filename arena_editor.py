@@ -187,8 +187,7 @@ class ArmyStrip(tk.Frame):
                 c.create_rectangle(x, y, x + CARD_W, y + CARD_H, outline="#e0603a", width=2)
 
         men = [int(self.app.stats.get(self.real(p), {}).get("Men", "0") or 0) for p in self.squads]
-        f = self.app.men_factor()
-        in_game = f"{round(sum(men) * f)} men in game" if f else "men in game: level not tested"
+        in_game = f"{sum(self.app.men_in_game(m) for m in men)} men in game"
         self.count.config(text=f"{len(self.squads)}/{self.app.limit()} squads   ·   {sum(men)} men in file   ·   {in_game}")
         types = {}
         for p in self.squads:
@@ -334,7 +333,7 @@ class App(tk.Tk):
         tk.Spinbox(size, from_=0, to=SIZE_MAX, textvariable=self.size_level, width=2, bg="#3a3226", fg=TEXT,
                    buttonbackground=PANEL, relief="flat", state="readonly", readonlybackground="#3a3226",
                    command=self.on_size_change).pack(side="left", padx=4)
-        tk.Label(size, text=f"(0 = half, {SIZE_MAX} = full men)", bg=BG, fg=DIM).pack(side="left")
+        tk.Label(size, text=f"(0 = 50% ... {SIZE_MAX} = 100% of Men)", bg=BG, fg=DIM).pack(side="left")
         tk.Checkbutton(opts, text="Enemy holds position (passive)", variable=self.passive, bg=BG, fg=TEXT,
                        selectcolor="#3a3226", activebackground=BG, activeforeground=TEXT).pack(side="left")
 
@@ -365,9 +364,11 @@ class App(tk.Tk):
         except (tk.TclError, ValueError):
             return MAX_SQUADS
 
-    def men_factor(self):
-        """Share of Squads.txt "Men" a squad has in the game, or None if not known for this level."""
-        return {0: 0.5, SIZE_MAX: 1.0}.get(self.size_level.get())
+    def men_in_game(self, men):
+        """Men a squad gets in the game at the current starting size level.
+        Matches every in-game test so far: (5 + level) tenths of Men, rounded down
+        (level 0: 60 -> 30, level 4: 64 -> 57, level 5: 60 -> 60)."""
+        return men * (5 + self.size_level.get()) // 10
 
     def on_size_change(self):
         level = self.size_level.get()
@@ -376,8 +377,8 @@ class App(tk.Tk):
         except Exception as e:
             messagebox.showerror("Error", f"Could not update Tweaks.txt: {e}")
             return
-        known = "" if self.men_factor() else " Levels 1-4 have not been tested yet."
-        self.status(f"Tweaks.txt: {SIZE_KEY} = {level}. Restart the game to apply; this affects every map.{known}")
+        self.status(f"Tweaks.txt: {SIZE_KEY} = {level} ({50 + 10 * level}% of Men). "
+                    "Restart the game to apply; this affects every map.")
         self.player.redraw()
         self.enemy.redraw()
 

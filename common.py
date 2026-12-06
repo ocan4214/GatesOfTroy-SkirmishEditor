@@ -133,9 +133,10 @@ def write_tweak(key, value):
     write_text(TWEAKS, pattern.sub(lambda m: m.group(1) + str(value), text, count=1))
 
 
-# StartingArmySize: the upgrade level armies start with. Tested in the game on 2026-12-06:
-# level 0 gives squads half of their Squads.txt "Men", level 5 gives the full number.
-# Levels 1-4 were not tested (the Supply Depot buildings have SquadScale 1-5).
+# StartingArmySize: the upgrade level armies start with. In-game tests on 2026-12-06 fit
+# "squad gets (5 + level) tenths of its Squads.txt Men, rounded down": level 0 -> 50%,
+# level 4 -> 90% (64 men -> 57), level 5 -> 100%. Levels 1-3 follow the same line but
+# were not checked one by one. The Supply Depot buildings have SquadScale 1-5.
 SIZE_KEY = "StartingArmySize"
 SIZE_MAX = 5
 

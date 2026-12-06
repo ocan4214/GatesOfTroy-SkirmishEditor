@@ -16,8 +16,10 @@
   blocked unless another way is found.
 - Until then the editor caps "Squads per army" at 16.
 
-## Men per squad: test levels 1-4 of StartingArmySize
+## Men per squad: confirm levels 1-3 and above 5
 
-- Level 0 gives half of `Men`, level 5 the full number (tested 2026-12-06).
-- Check what levels 1-4 give, and whether values above 5 make squads bigger
-  than `Men`. The editor shows "men in game" only for levels 0 and 5.
+- Tested 2026-12-06: level 0 gives 50% of `Men`, level 4 gives 90% (Eastern Shielded
+  Archers 64 -> 57), level 5 gives 100%. This fits "(5 + level) tenths, rounded down",
+  which the editor now uses for "men in game".
+- Levels 1-3 were not checked one by one, and values above 5 (bigger than `Men`?)
+  were not tried.
