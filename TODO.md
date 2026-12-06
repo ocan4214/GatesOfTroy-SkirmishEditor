@@ -31,6 +31,26 @@
 
 - The user found 232 men to be the most a squad will take (2026-12-06). An arena with
   four 1000-man squads crashed the game while loading. The editor now caps Men at 232.
-- Not yet known: the most men in one battle. 4096 is the default of the commented-out
-  `BATTLESIZE` line in Tweaks.txt; the editor warns above it but this is unconfirmed.
-  Test 16 vs 16 squads of 232 men (7424 men) to find out.
+- Most men in one battle (both sides, in-game numbers), tested 2026-12-06 with
+  16 vs 16 squads at StartingArmySize 5:
+
+  | Men per squad | Battle total | Result |
+  |---|---|---|
+  | 60 | 1920 | opened |
+  | 70 | 2240 | opened |
+  | 85 | 2720 | opened |
+  | 93 | 2976 | opened |
+  | 96 | 3072 | opened |
+  | 97 | 3104 | opened |
+  | 98 | 3136 | crashed opening the battle |
+  | 99 | 3168 | crashed |
+  | 100 | 3200 | crashed |
+  | 115 | 3680 | crashed |
+  | 232 | 3712 (8 vs 8) and 7424 | crashed |
+
+  So the limit is between 3104 and 3135; the editor warns above 3104.
+- `BATTLESIZE 8192` in Tweaks.txt did not stop the crash, so that setting does not
+  control this limit (it is back to its original commented-out line).
+- Not checked: whether the limit is on the total or per side (1552 per side passed,
+  1568 crashed, with both sides equal), and whether squads over about 100 men work in
+  battle when the total is small.

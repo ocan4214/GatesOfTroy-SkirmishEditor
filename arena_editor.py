@@ -388,7 +388,7 @@ class App(tk.Tk):
                 if m > MEN_MAX:
                     problems.append(f"{pretty(real)} has {m} men (max {MEN_MAX})")
         if total > BATTLE_MEN_MAX:
-            problems.append(f"{total} men in this battle (the game's battle size is probably {BATTLE_MEN_MAX})")
+            problems.append(f"{total} men in this battle (battles over about {BATTLE_MEN_MAX} men crash)")
         problems = list(dict.fromkeys(problems))
         self.warning.config(text=("\u26a0 May crash: " + "; ".join(problems)) if problems else "")
         return problems
