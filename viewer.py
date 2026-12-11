@@ -13,7 +13,14 @@ import tkinter as tk
 from collections import OrderedDict
 from tkinter import ttk
 
-from PIL import Image, ImageTk
+try:
+    from PIL import Image, ImageTk
+except ImportError:  # started with pythonw: without this the window just never appears
+    from tkinter import messagebox
+    tk.Tk().withdraw()
+    messagebox.showerror("Asset Viewer", "The viewer needs Pillow. Install it with:\n\n"
+                         "python -m pip install pillow")
+    raise SystemExit(1)
 
 import common
 from common import BG, DATA, DIM, ENC, GOLD, PANEL, REZ, TEXT
@@ -519,5 +526,30 @@ class Viewer(tk.Tk):
         self.images.draw()
 
 
+ERROR_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "viewer_error.log")
+
+
+def report_error(*exc):
+    """pythonw has no console, so errors go to viewer_error.log and a message box."""
+    import traceback
+    from tkinter import messagebox
+    text = "".join(traceback.format_exception(*exc))
+    try:
+        with open(ERROR_LOG, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+    except OSError:
+        pass
+    try:
+        messagebox.showerror("Asset Viewer error", text[-1500:])
+    except tk.TclError:
+        pass
+
+
 if __name__ == "__main__":
-    Viewer().mainloop()
+    import sys
+    try:
+        app = Viewer()
+        app.report_callback_exception = report_error
+        app.mainloop()
+    except Exception:
+        report_error(*sys.exc_info())
