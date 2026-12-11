@@ -13,12 +13,12 @@ import re
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from common import BG, BUILD, CARD_H, CARD_W, DATA, DIM, GOLD, MEN_MAX, PANEL, TEXT, pretty, read_text
+from common import BG, BUILD, CARD_H, CARD_W, DATA, DIM, GOLD, MEN_MAX, TEXT, pretty, read_text
 from squads_file import SquadFile
+from ui_common import (BAD, CHANGED, FIELD_BG, GAP, PAD, SUNKEN, SURFACE, ActionBar, Card, Masonry, ScrollFrame,
+                       SearchEntry, button, entry, split, wrap_label)
 
 SQUADS = os.path.join(DATA, "Squads.txt")
-FIELD_BG = "#3a3226"
-CHANGED = "#f0c040"  # value differs from the original game file
 
 from datafile import RESOURCES  # noqa: E402  (the order the game really uses)
 
@@ -99,14 +99,11 @@ class Field:
 
     def make(self, parent, width=7, values=None):
         if self.kind == "flag":
-            self.widget = tk.Checkbutton(parent, variable=self.var, bg=PANEL, fg=TEXT, selectcolor=FIELD_BG,
-                                         activebackground=PANEL)
+            self.widget = ttk.Checkbutton(parent, variable=self.var, style="Card.TCheckbutton", takefocus=False)
         elif self.kind in ("type", "building"):
             self.widget = ttk.Combobox(parent, textvariable=self.var, values=values or [], width=width)
         else:
-            self.widget = tk.Entry(parent, textvariable=self.var, width=width, bg=FIELD_BG, fg=TEXT,
-                                   insertbackground=TEXT, relief="flat", justify="right",
-                                   disabledbackground="#241f17")
+            self.widget = entry(parent, self.var, width=width)
         return self.widget
 
     # -- file <-> widget
@@ -136,11 +133,11 @@ class Field:
         else:
             v = self.var.get().strip()
             if self.kind == "int" and not re.fullmatch(r"-?\d+", v):
-                self.widget.configure(bg="#6a2a20")
+                self.widget.configure(bg=BAD)
                 return
             if self.key == "Men" and not 1 <= int(v) <= MEN_MAX:
-                self.widget.configure(bg="#6a2a20")
-                ed.status.config(text=f"Men must be 1-{MEN_MAX}: bigger squads can crash the game.", fg=CHANGED)
+                self.widget.configure(bg=BAD)
+                ed.bar.set(f"Men must be 1-{MEN_MAX}: bigger squads can crash the game.", CHANGED)
                 return
             if not v or " " in v:
                 return
@@ -156,8 +153,8 @@ class Field:
         changed = str(self.var.get()).strip() != str(self.original)
         if self.kind == "int":
             self.widget.configure(bg=FIELD_BG, fg=CHANGED if changed else TEXT)
-        else:  # ttk.Combobox has no colour options; mark the change with a font
-            self.widget.configure(font=("Segoe UI", 9, "bold") if changed else ("Segoe UI", 9))
+        else:
+            self.widget.configure(style="Changed.TCombobox" if changed else "TCombobox")
 
 
 class StatsEditor(tk.Frame):
@@ -177,123 +174,111 @@ class StatsEditor(tk.Frame):
                               self.sf.values_of("ShotArmourBonusBuilding") + self.sf.values_of("MoraleBonusBuilding"))
                           | {re.sub(r"\d+$", "", b) for b in buildings})
 
+        _, left, right = split(self, left_width=290, min_left=220, min_right=420)
+
         # ---- left: unit list
-        left = tk.Frame(self, bg=PANEL, highlightthickness=1, highlightbackground=GOLD, padx=8, pady=8)
-        left.pack(side="left", fill="y")
-        tk.Label(left, text="Units", bg=PANEL, fg=GOLD, font=("Georgia", 13, "bold")).pack(anchor="w")
+        tk.Label(left.body, text="Units", bg=SURFACE, fg=TEXT, font="Heading", anchor="w").pack(fill="x")
         self.search = tk.StringVar()
         self.search.trace_add("write", lambda *a: self.fill_list())
-        tk.Entry(left, textvariable=self.search, bg=FIELD_BG, fg=TEXT, insertbackground=TEXT,
-                 relief="flat").pack(fill="x", pady=6)
+        SearchEntry(left.body, self.search, "Search units").pack(fill="x", pady=(GAP, 0))
         style = ttk.Style(self)
-        style.configure("Units.Treeview", background="#0f0d0a", fieldbackground="#0f0d0a", foreground=TEXT,
-                        rowheight=56, borderwidth=0)
-        style.map("Units.Treeview", background=[("selected", "#5a4520")])
-        holder = tk.Frame(left, bg=PANEL)
-        holder.pack(fill="both", expand=True)
+        style.configure("Units.Treeview", rowheight=56)
+        holder = tk.Frame(left.body, bg=SUNKEN, highlightthickness=1, highlightbackground="#3b3427")
+        holder.pack(fill="both", expand=True, pady=(GAP, 0))
         self.tree = ttk.Treeview(holder, show="tree", style="Units.Treeview", selectmode="browse")
-        self.tree.column("#0", width=250)
-        sb = tk.Scrollbar(holder, orient="vertical", command=self.tree.yview)
+        self.tree.column("#0", width=200)
+        self.tree.tag_configure("changed", foreground=CHANGED)
+        sb = ttk.Scrollbar(holder, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
         self.tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="left", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self.select(self.tree.selection()[0]
                                                                    if self.tree.selection() else None))
 
+        # ---- bottom bar
+        self.bar = ActionBar(right)
+        self.bar.pack(side="bottom", fill="x", pady=(PAD, 0))
+        self.bar.button("Save to game", self.save, primary=True)
+        self.bar.button("Discard changes", self.discard)
+        self.bar.button("Restore original Squads.txt", self.restore, style="Danger.TButton")
+
         # ---- right: header + form
-        right = tk.Frame(self, bg=BG)
-        right.pack(side="left", fill="both", expand=True, padx=(10, 0))
-
-        head = tk.Frame(right, bg=PANEL, highlightthickness=1, highlightbackground=GOLD, padx=10, pady=8)
-        head.pack(fill="x")
-        self.head_canvas = tk.Canvas(head, width=CARD_W + BUILD + 8, height=CARD_H, bg=PANEL, highlightthickness=0)
+        head = Card(right, None)
+        head.pack(fill="x", padx=(PAD, 0))
+        self.head_canvas = tk.Canvas(head.body, width=CARD_W + BUILD + GAP, height=CARD_H, bg=SURFACE,
+                                     highlightthickness=0)
         self.head_canvas.pack(side="left")
-        info = tk.Frame(head, bg=PANEL)
-        info.pack(side="left", fill="both", expand=True, padx=12)
-        self.title = tk.Label(info, text="", bg=PANEL, fg=GOLD, font=("Georgia", 16, "bold"), anchor="w")
+        info = tk.Frame(head.body, bg=SURFACE)
+        info.pack(side="left", fill="both", expand=True, padx=(PAD, 0))
+        self.title = tk.Label(info, text="", bg=SURFACE, fg=GOLD, font="Title", anchor="w")
         self.title.pack(fill="x")
-        self.subtitle = tk.Label(info, text="", bg=PANEL, fg=DIM, anchor="w", justify="left", wraplength=760)
-        self.subtitle.pack(fill="x", pady=(4, 0))
+        self.subtitle = wrap_label(info, "", fg=DIM)
+        self.subtitle.pack(fill="x", pady=(2, 0))
+        unit_tools = tk.Frame(info, bg=SURFACE)
+        unit_tools.pack(fill="x", pady=(GAP, 0))
+        button(unit_tools, "Reset this unit", self.reset_unit).pack(side="left")
+        button(unit_tools, "Scale men...", self.scale_men_dialog).pack(side="left", padx=(GAP // 2, 0))
 
-        form = tk.Frame(right, bg=BG)
-        form.pack(fill="both", expand=True, pady=(10, 0))
-        cols = [tk.Frame(form, bg=BG) for _ in range(4)]
-        for i, c in enumerate(cols):
-            c.pack(side="left", fill="both", expand=True, padx=(0 if i == 0 else 8, 0))
+        scroll = ScrollFrame(right, bg=BG)
+        scroll.pack(fill="both", expand=True, pady=(PAD, 0))
+        form = Masonry(scroll.inner, min_col=275, max_cols=4)
+        form.pack(fill="x", padx=(PAD, 2))
 
-        def group(parent, title):
-            g = tk.LabelFrame(parent, text=" " + title + " ", bg=PANEL, fg=GOLD, font=("Georgia", 11, "bold"),
-                              bd=1, relief="solid", padx=8, pady=6)
-            g.pack(fill="x", pady=(0, 8))
-            return g
+        def group(title):
+            g = Card(form, title)
+            form.add(g)
+            g.body.columnconfigure(0, weight=1)
+            return g.body
 
-        def simple_group(parent, title, items):
-            g = group(parent, title)
+        def simple_group(title, items):
+            g = group(title)
             for r, (key, label, kind) in enumerate(items):
-                tk.Label(g, text=label, bg=PANEL, fg=TEXT, anchor="w").grid(row=r, column=0, sticky="w", pady=1)
+                tk.Label(g, text=label, bg=SURFACE, fg=TEXT, anchor="w").grid(row=r, column=0, sticky="w", pady=2)
                 f = Field(self, key, kind=kind)
-                f.make(g, width=12 if kind == "type" else 7, values=types).grid(row=r, column=1, sticky="e", padx=(8, 0))
+                f.make(g, width=11 if kind == "type" else 7, values=types).grid(row=r, column=1, sticky="e",
+                                                                                padx=(GAP, 0), pady=2)
                 self.fields.append(f)
-            g.columnconfigure(0, weight=1)
 
         groups = dict(GROUPS)
-        simple_group(cols[0], "General", groups["General"])
+        simple_group("General", groups["General"])
+        simple_group("Melee", groups["Melee"])
+        simple_group("Morale", groups["Morale"])
 
-        g = group(cols[0], "Cost / upkeep per turn")
-        tk.Label(g, text="", bg=PANEL).grid(row=0, column=0)
-        tk.Label(g, text="Cost", bg=PANEL, fg=DIM).grid(row=0, column=1)
-        tk.Label(g, text="Upkeep", bg=PANEL, fg=DIM).grid(row=0, column=2)
-        for r, res in enumerate(RESOURCES, start=1):
-            tk.Label(g, text=res, bg=PANEL, fg=TEXT, anchor="w").grid(row=r, column=0, sticky="w")
-            for c, key in ((1, "Cost"), (2, "Maintenance")):
-                f = Field(self, key, index=r - 1, count=len(RESOURCES))
-                f.make(g, width=6).grid(row=r, column=c, padx=(6, 0), pady=1)
-                self.fields.append(f)
-        g.columnconfigure(0, weight=1)
-
-        simple_group(cols[1], "Melee", groups["Melee"])
-        simple_group(cols[1], "Missile", groups["Missile"])
-        simple_group(cols[2], "Morale", groups["Morale"])
-        simple_group(cols[2], "Leader", groups["Leader"])
-
-        g = group(cols[3], "Buildings")
-        tk.Label(g, text="Required to recruit", bg=PANEL, fg=TEXT, anchor="w").grid(row=0, column=0, columnspan=5,
-                                                                                    sticky="w")
+        g = group("Buildings")
+        for c in range(4):
+            g.columnconfigure(c, weight=1, uniform="lv")
+        tk.Label(g, text="Required to recruit", bg=SURFACE, fg=DIM, font="Small", anchor="w").grid(
+            row=0, column=0, columnspan=4, sticky="w")
         f = Field(self, "RequiredBuilding", kind="building")
-        f.make(g, width=26, values=buildings).grid(row=1, column=0, columnspan=5, sticky="we", pady=(0, 8))
+        f.make(g, width=20, values=buildings).grid(row=1, column=0, columnspan=4, sticky="we", pady=(2, PAD))
         self.fields.append(f)
         row = 2
         for label, bkey, lkey in UPGRADES:
-            tk.Label(g, text=label + " upgrades from", bg=PANEL, fg=TEXT, anchor="w").grid(
-                row=row, column=0, columnspan=5, sticky="w")
+            tk.Label(g, text=label + " upgrade, levels 1-4", bg=SURFACE, fg=DIM, font="Small",
+                     anchor="w").grid(row=row, column=0, columnspan=4, sticky="w")
             f = Field(self, bkey, kind="building")
-            f.make(g, width=26, values=families).grid(row=row + 1, column=0, columnspan=5, sticky="we")
+            f.make(g, width=20, values=families).grid(row=row + 1, column=0, columnspan=4, sticky="we", pady=(2, 0))
             self.fields.append(f)
-            tk.Label(g, text="Lv 1-4", bg=PANEL, fg=DIM).grid(row=row + 2, column=0, sticky="w")
             for lv in range(1, 5):
                 f = Field(self, f"{lkey} {lv}")
-                f.make(g, width=5).grid(row=row + 2, column=lv, padx=(4, 0), pady=(2, 8))
+                f.make(g, width=4).grid(row=row + 2, column=lv - 1, sticky="we", padx=(0 if lv == 1 else 4, 0),
+                                        pady=(4, PAD))
                 self.fields.append(f)
             row += 3
-        g.columnconfigure(0, weight=1)
 
-        # ---- bottom bar
-        bottom = tk.Frame(right, bg=BG)
-        bottom.pack(side="bottom", fill="x")
-        self.status = tk.Label(bottom, text="", bg=BG, fg=TEXT, anchor="w")
-        self.status.pack(side="left")
+        simple_group("Missile", groups["Missile"])
 
-        def btn(text, cmd, primary=False):
-            b = tk.Button(bottom, text=text, command=cmd, relief="flat", padx=12, pady=6,
-                          bg=GOLD if primary else FIELD_BG, fg="#1e1a14" if primary else TEXT,
-                          activebackground="#e0bb63", font=("Segoe UI", 10, "bold" if primary else "normal"))
-            b.pack(side="right", padx=3)
+        g = group("Cost and upkeep per turn")
+        tk.Label(g, text="Cost", bg=SURFACE, fg=DIM, font="Small").grid(row=0, column=1, sticky="e")
+        tk.Label(g, text="Upkeep", bg=SURFACE, fg=DIM, font="Small").grid(row=0, column=2, sticky="e")
+        for r, res in enumerate(RESOURCES, start=1):
+            tk.Label(g, text=res, bg=SURFACE, fg=TEXT, anchor="w").grid(row=r, column=0, sticky="w", pady=2)
+            for c, key in ((1, "Cost"), (2, "Maintenance")):
+                f = Field(self, key, index=r - 1, count=len(RESOURCES))
+                f.make(g, width=6).grid(row=r, column=c, padx=(GAP, 0), pady=2, sticky="e")
+                self.fields.append(f)
 
-        btn("Save to game", self.save, primary=True)
-        btn("Discard unsaved changes", self.discard)
-        btn("Restore original Squads.txt", self.restore)
-        btn("Reset this unit", self.reset_unit)
-        btn("Scale men...", self.scale_men_dialog)
+        simple_group("Leader", groups["Leader"])
 
         self.fill_list()
         first = self.tree.get_children()
@@ -317,8 +302,10 @@ class StatsEditor(tk.Frame):
 
     def label_for(self, name):
         t = (self.sf.get(name, "Type") or ["?"])[0]
-        mark = "  ●" if self.unit_changed(name) else ""
-        return f"  {pretty(name)}{mark}\n  {t}"
+        return f"  {pretty(name)}\n  {t}"
+
+    def tags_for(self, name):
+        return ("changed",) if self.unit_changed(name) else ()
 
     def fill_list(self):
         f = self.search.get().lower()
@@ -328,7 +315,7 @@ class StatsEditor(tk.Frame):
                 continue
             img = self.thumb(name)
             kw = {"image": img} if img else {}
-            self.tree.insert("", "end", iid=name, text=self.label_for(name), **kw)
+            self.tree.insert("", "end", iid=name, text=self.label_for(name), tags=self.tags_for(name), **kw)
         if self.current and self.tree.exists(self.current):
             self.tree.selection_set(self.current)
 
@@ -361,24 +348,24 @@ class StatsEditor(tk.Frame):
         a, b = self.sf.blocks[name]
         made_by = [l.split()[1] for l in self.sf.lines[a:b + 1] if l.split()[:1] == ["MadeBy"] and len(l.split()) > 1]
         sid = (self.sf.get(name, "ID") or ["?"])[0]
-        self.subtitle.config(text=f"Squad ID {sid}   ·   internal name {name}\n"
-                                  f"Recruited by: {', '.join(made_by) if made_by else '(only by events / scenarios)'}")
+        self.subtitle.config(text=f"Squad ID {sid}, internal name {name}\n"
+                                  f"Recruited by {', '.join(made_by) if made_by else 'no culture (events and scenarios only)'}")
 
     def after_edit(self):
         if self.tree.exists(self.current):
-            self.tree.item(self.current, text=self.label_for(self.current))
+            self.tree.item(self.current, text=self.label_for(self.current), tags=self.tags_for(self.current))
         self.update_status()
 
     def update_status(self):
         n = sum(1 for name in self.sf.order if self.unit_changed(name))
-        unsaved = "   ·   unsaved changes" if self.sf.dirty else ""
-        self.status.config(text=f"{n} unit(s) differ from the original game file{unsaved}",
-                           fg=CHANGED if self.sf.dirty else TEXT)
+        changed = {0: "All units match the original game file.", 1: "1 unit differs from the original game file."}
+        text = changed.get(n, f"{n} units differ from the original game file.")
+        self.bar.set(("Unsaved changes. " if self.sf.dirty else "") + text, CHANGED if self.sf.dirty else DIM)
 
     # ------------------------------------------------------------ actions
     def save(self):
         if not self.sf.dirty:
-            self.status.config(text="Nothing to save.")
+            self.bar.set("Nothing to save.")
             return
         self.sf.save()
         self.app.on_stats_saved()
@@ -436,31 +423,35 @@ class StatsEditor(tk.Frame):
         return changed
 
     def scale_men_dialog(self):
-        win = tk.Toplevel(self, bg=PANEL, padx=16, pady=12)
+        win = tk.Toplevel(self, bg=SURFACE, padx=PAD * 2, pady=PAD * 2)
         win.title("Scale men per squad")
         win.transient(self.winfo_toplevel())
         win.resizable(False, False)
-        tk.Label(win, text="Multiply the number of men in each squad", bg=PANEL, fg=GOLD,
-                 font=("Georgia", 12, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
-        tk.Label(win, text="Factor:", bg=PANEL, fg=TEXT).grid(row=1, column=0, sticky="w", pady=(10, 4))
+        tk.Label(win, text="Scale men per squad", bg=SURFACE, fg=TEXT, font="Heading").pack(anchor="w")
+        tk.Label(win, text="Multiplies Men in Squads.txt. Nothing is written until you press Save to game.",
+                 bg=SURFACE, fg=DIM, font="Small").pack(anchor="w", pady=(2, PAD))
+
+        row = tk.Frame(win, bg=SURFACE)
+        row.pack(anchor="w")
+        tk.Label(row, text="Factor", bg=SURFACE, fg=TEXT).pack(side="left")
         factor = tk.StringVar(value="2")
-        tk.Entry(win, textvariable=factor, width=6, bg=FIELD_BG, fg=TEXT, insertbackground=TEXT,
-                 relief="flat", justify="right").grid(row=1, column=1, sticky="w", pady=(10, 4))
-        tk.Label(win, text="e.g. 2 = double, 1.5 = +50%, 0.5 = half", bg=PANEL, fg=DIM).grid(
-            row=1, column=2, sticky="w", padx=8, pady=(10, 4))
+        e = entry(row, factor, width=6)
+        e.pack(side="left", padx=GAP)
+        tk.Label(row, text="2 doubles, 1.5 adds half, 0.5 halves", bg=SURFACE, fg=DIM, font="Small").pack(side="left")
+
         scope = tk.StringVar(value="all")
-        tk.Radiobutton(win, text="All units", value="all", variable=scope, bg=PANEL, fg=TEXT,
-                       selectcolor=FIELD_BG, activebackground=PANEL).grid(row=2, column=0, columnspan=3, sticky="w")
-        tk.Radiobutton(win, text=f"Only {pretty(self.current or '')}", value="one", variable=scope, bg=PANEL,
-                       fg=TEXT, selectcolor=FIELD_BG, activebackground=PANEL).grid(row=3, column=0, columnspan=3,
-                                                                                  sticky="w")
+        opts = tk.Frame(win, bg=SURFACE)
+        opts.pack(anchor="w", pady=(PAD, 0))
+        ttk.Radiobutton(opts, text="All units", value="all", variable=scope, style="Card.TRadiobutton").pack(
+            anchor="w", pady=2)
+        ttk.Radiobutton(opts, text=f"Only {pretty(self.current or '')}", value="one", variable=scope,
+                        style="Card.TRadiobutton").pack(anchor="w", pady=2)
         skip = tk.BooleanVar(value=True)
-        tk.Checkbutton(win, text="Skip heroes and leaders (Type Hero, 2 men)", variable=skip, bg=PANEL, fg=TEXT,
-                       selectcolor=FIELD_BG, activebackground=PANEL).grid(row=4, column=0, columnspan=3, sticky="w")
-        tk.Label(win, text=f"Squads are capped at {MEN_MAX} men; more can crash the game.\n"
-                           "Bigger squads mean more soldiers on screen: very large battles may run slowly.\n"
-                           "Changes are not written until you press \"Save to game\".",
-                 bg=PANEL, fg=DIM, justify="left").grid(row=5, column=0, columnspan=3, sticky="w", pady=(8, 8))
+        ttk.Checkbutton(opts, text="Skip heroes and leaders (type Hero)", variable=skip,
+                        style="Card.TCheckbutton").pack(anchor="w", pady=(GAP, 2))
+        tk.Label(win, text=f"Squads are capped at {MEN_MAX} men, because bigger ones can crash the game. "
+                           "More soldiers on screen can also make large battles slow.",
+                 bg=SURFACE, fg=DIM, font="Small", justify="left", wraplength=380).pack(anchor="w", pady=(PAD, 0))
 
         def apply():
             try:
@@ -476,13 +467,16 @@ class StatsEditor(tk.Frame):
             win.destroy()
             self.fill_list()
             self.select(self.current)
-            self.status.config(text=f"Men changed for {n} unit(s). Press \"Save to game\" to write Squads.txt.",
-                               fg=CHANGED)
+            self.bar.set(f"Men changed for {n} unit(s). Press \"Save to game\" to write Squads.txt.", CHANGED)
 
-        tk.Button(win, text="Apply", command=apply, relief="flat", padx=14, pady=4, bg=GOLD, fg="#1e1a14",
-                  font=("Segoe UI", 10, "bold")).grid(row=6, column=2, sticky="e")
-        tk.Button(win, text="Cancel", command=win.destroy, relief="flat", padx=14, pady=4, bg=FIELD_BG,
-                  fg=TEXT).grid(row=6, column=1, sticky="e")
+        buttons = tk.Frame(win, bg=SURFACE)
+        buttons.pack(fill="x", pady=(PAD * 2, 0))
+        button(buttons, "Apply", apply, primary=True).pack(side="right")
+        button(buttons, "Cancel", win.destroy).pack(side="right", padx=(0, GAP // 2))
+        win.bind("<Return>", lambda ev: apply())
+        win.bind("<Escape>", lambda ev: win.destroy())
+        e.focus_set()
+        e.select_range(0, "end")
         # centre the dialog over the main window
         top = self.winfo_toplevel()
         win.update_idletasks()

@@ -10,9 +10,10 @@ with the nine resources.
 import re
 import tkinter as tk
 
-from common import DIM, GOLD, PANEL, TEXT
+from common import DIM, GOLD, TEXT
 from datafile import RESOURCES, data_path, replace_tokens, split_lines
-from ui_common import FIELD_BG, Cell, DataTab, ScrollFrame, listbox, panel
+from ui_common import (CHANGED, GAP, MUTED, PAD, SURFACE, Card, Cell, DataTab, ScrollFrame, SearchEntry, listbox,
+                       split, wrap_label)
 
 NAME = re.compile(r"^\s*Name\s+(\S+)")
 HELP = {
@@ -65,20 +66,20 @@ class BuildingsTab(DataTab):
     FILE = data_path("Buildings.txt")
 
     def build(self):
-        left = panel(self.body, "Buildings", side="left", fill="y")
+        _, left, right = split(self.body, left_width=250)
+        tk.Label(left.body, text="Buildings", bg=SURFACE, fg=TEXT, font="Heading", anchor="w").pack(fill="x")
         self.search = tk.StringVar()
         self.search.trace_add("write", lambda *a: self.fill_list())
-        tk.Entry(left, textvariable=self.search, bg=FIELD_BG, fg=TEXT, insertbackground=TEXT,
-                 relief="flat").pack(fill="x", pady=(6, 0))
-        self.list = listbox(left, width=26)
+        SearchEntry(left.body, self.search, "Search buildings").pack(fill="x", pady=(GAP, 0))
+        self.list = listbox(left.body)
         self.list.bind("<<ListboxSelect>>", lambda e: self.show())
-        right = panel(self.body, None, side="left", fill="both", expand=True, padx=(10, 0))
-        self.title = tk.Label(right, text="", bg=PANEL, fg=GOLD, font=("Georgia", 15, "bold"))
-        self.title.pack(anchor="w")
-        tk.Label(right, bg=PANEL, fg=DIM, anchor="w", text=(
-            "Every value line of the building. Lists of nine numbers are in resource order: "
-            + ", ".join(RESOURCES) + ".")).pack(anchor="w", pady=(0, 8))
-        self.scroll = ScrollFrame(right)
+        card = Card(right, None)
+        card.pack(fill="both", expand=True, padx=(PAD, 0))
+        self.title = tk.Label(card.body, text="", bg=SURFACE, fg=GOLD, font="Title", anchor="w")
+        self.title.pack(fill="x")
+        wrap_label(card.body, "Every value line of the building. Lists of nine numbers are in resource order: "
+                   + ", ".join(RESOURCES) + ".").pack(fill="x", pady=(2, PAD))
+        self.scroll = ScrollFrame(card.body, horizontal=True)
         self.scroll.pack(fill="both", expand=True)
         self.current = None
 
@@ -94,14 +95,18 @@ class BuildingsTab(DataTab):
         q = self.search.get().lower()
         self.shown = [k for k, (name, _) in enumerate(self.blocks) if q in name.lower()]
         self.list.delete(0, "end")
-        for k in self.shown:
-            name = self.blocks[k][0]
-            self.list.insert("end", ("● " if self.changed(k) else "   ") + name)
+        for n, k in enumerate(self.shown):
+            self.list.insert("end", self.blocks[k][0])
+            self.paint_item(n, k)
         if self.current in self.shown:
             self.list.selection_set(self.shown.index(self.current))
         elif self.shown:
             self.list.selection_set(0)
         self.show()
+
+    def paint_item(self, n, k):
+        self.list.itemconfigure(n, fg=CHANGED if self.changed(k) else TEXT, selectforeground=CHANGED
+                                if self.changed(k) else TEXT)
 
     def changed(self, k):
         name, idx = self.blocks[k]
@@ -125,24 +130,26 @@ class BuildingsTab(DataTab):
             key = toks[0] if keyed else ""
             vals = toks[1:] if keyed else toks
             ovals = (otoks[1:] if keyed else otoks)
-            tk.Label(self.scroll.inner, text=key or "(file)", bg=PANEL, fg=TEXT if key else DIM, anchor="w",
-                     width=20, font=("Consolas", 10)).grid(row=2 * r, column=0, sticky="nw", pady=(4, 0))
-            row = tk.Frame(self.scroll.inner, bg=PANEL)
-            row.grid(row=2 * r, column=1, sticky="w", pady=(4, 0))
+            name_box = tk.Frame(self.scroll.inner, bg=SURFACE)
+            name_box.grid(row=r, column=0, sticky="nw", pady=(0, GAP), padx=(0, PAD))
+            tk.Label(name_box, text=key or "Graphic file", bg=SURFACE, fg=TEXT if key else DIM, anchor="w",
+                     font="Mono" if key else "TkDefaultFont").pack(anchor="w")
+            if key in HELP:
+                tk.Label(name_box, text=HELP[key], bg=SURFACE, fg=MUTED, anchor="w", font="Small", justify="left",
+                         wraplength=200).pack(anchor="w")
+            row = tk.Frame(self.scroll.inner, bg=SURFACE)
+            row.grid(row=r, column=1, sticky="nw", pady=(0, GAP))
             label_res = len(vals) == len(RESOURCES) and all(is_number(v) for v in vals)
             for c, v in enumerate(vals):
                 ov = ovals[c] if c < len(ovals) else ""
-                box = tk.Frame(row, bg=PANEL)
-                box.pack(side="left", padx=1)
+                box = tk.Frame(row, bg=SURFACE)
+                box.pack(side="left", padx=(0, 3))
                 cell = Cell(box, v, ov, lambda cell, i=i, c=c, keyed=keyed, k=k: self.set(i, c, cell, keyed, k),
                             width=6 if is_number(v) else max(8, len(v) + 1), numeric=is_number(ov or v))
                 cell.pack()
                 self.cells.append(cell)
                 if label_res:
-                    tk.Label(box, text=RESOURCES[c], bg=PANEL, fg=DIM, font=("Segoe UI", 7)).pack()
-            if key in HELP:
-                tk.Label(self.scroll.inner, text=HELP[key], bg=PANEL, fg=DIM, anchor="w").grid(
-                    row=2 * r, column=2, sticky="nw", padx=8, pady=(4, 0))
+                    tk.Label(box, text=RESOURCES[c], bg=SURFACE, fg=DIM, font="Tiny").pack()
 
     def set(self, i, c, cell, keyed, k):
         v = cell.var.get().strip()
@@ -152,10 +159,7 @@ class BuildingsTab(DataTab):
         self.mark()
         s = self.list.curselection()
         if s and self.shown[s[0]] == k:
-            name = self.blocks[k][0]
-            self.list.delete(s[0])
-            self.list.insert(s[0], ("● " if self.changed(k) else "   ") + name)
-            self.list.selection_set(s[0])
+            self.paint_item(s[0], k)
 
     def collect(self):
         if any(not c.valid() for c in self.cells):

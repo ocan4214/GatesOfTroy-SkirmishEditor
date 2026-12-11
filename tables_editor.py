@@ -10,9 +10,10 @@ Tabs for the game's number tables:
 
 import tkinter as tk
 
-from common import DIM, GOLD, PANEL, TEXT
+from common import DIM, GOLD, TEXT
 from datafile import TERRAIN_TYPES, data_path, replace_tokens, split_lines
-from ui_common import Cell, DataTab, Invalid, ScrollFrame, listbox, panel
+from ui_common import (DANGER, GAP, PAD, SURFACE, Card, Cell, DataTab, Invalid, ScrollFrame, listbox, split,
+                       wrap_label)
 
 
 def strip_eol(line):
@@ -28,17 +29,17 @@ def grid(parent, row_labels, col_labels, value, original, on_set, width=5, label
     Returns the cells as a dict {(r, c): Cell}."""
     cells = {}
     for c, name in enumerate(col_labels):
-        tk.Label(parent, text=name, bg=PANEL, fg=GOLD, font=("Segoe UI", 8, "bold"), wraplength=70,
+        tk.Label(parent, text=name, bg=SURFACE, fg=DIM, font="Caption", wraplength=70,
                  justify="center").grid(row=0, column=c + 1, padx=1, pady=(0, 4), sticky="s")
     for r, name in enumerate(row_labels):
-        tk.Label(parent, text=name, bg=PANEL, fg=TEXT, anchor="w", width=label_width).grid(
-            row=r + 1, column=0, sticky="w", padx=(0, 6))
+        tk.Label(parent, text=name, bg=SURFACE, fg=TEXT, anchor="w", width=label_width).grid(
+            row=r + 1, column=0, sticky="w", padx=(0, GAP))
         for c in range(len(col_labels)):
             v = value(r, c)
             if v is None:
                 continue
             cell = Cell(parent, v, original(r, c), lambda cell, r=r, c=c: on_set(r, c, cell), width=width)
-            cell.grid(row=r + 1, column=c + 1, padx=1, pady=1)
+            cell.grid(row=r + 1, column=c + 1, padx=1, pady=1, sticky="ew")
             cells[(r, c)] = cell
     return cells
 
@@ -66,19 +67,22 @@ class CombatTab(DataTab):
     FILE = data_path("CombatModifiers.csv")
 
     def build(self):
-        left = panel(self.body, "Unit type", side="left", fill="y")
-        self.list = listbox(left, width=18)
+        _, left, right = split(self.body, left_width=200, min_left=150)
+        tk.Label(left.body, text="Unit type", bg=SURFACE, fg=TEXT, font="Heading", anchor="w").pack(fill="x")
+        self.list = listbox(left.body)
         self.list.bind("<<ListboxSelect>>", lambda e: self.show())
-        right = panel(self.body, None, side="left", fill="both", expand=True, padx=(10, 0))
-        self.title = tk.Label(right, text="", bg=PANEL, fg=GOLD, font=("Georgia", 15, "bold"))
-        self.title.pack(anchor="w")
-        tk.Label(right, bg=PANEL, fg=DIM, justify="left", anchor="w", wraplength=900, text=(
-            "One table per unit type: each column is the unit type it faces. The game does not document "
-            "these numbers. The file says 13 rows, the same as the 13 terrain types, so the rows are "
-            "labelled with the terrain types in the game's order; treat that as a likely reading, "
-            "not a fact. Test changes in the arena.")).pack(anchor="w", pady=(2, 10))
-        self.table = tk.Frame(right, bg=PANEL)
-        self.table.pack(anchor="w")
+        card = Card(right, None)
+        card.pack(fill="both", expand=True, padx=(PAD, 0))
+        self.title = tk.Label(card.body, text="", bg=SURFACE, fg=GOLD, font="Title", anchor="w")
+        self.title.pack(fill="x")
+        wrap_label(card.body, (
+            "Each column is the unit type it faces. The game does not document these numbers. The file "
+            "declares 13 rows, the same as the 13 terrain types, so the rows carry the terrain names in the "
+            "game's order; treat that as a likely reading, not a fact, and test changes in the arena.")
+                   ).pack(fill="x", pady=(2, PAD))
+        scroll = ScrollFrame(card.body, horizontal=True)
+        scroll.pack(fill="both", expand=True)
+        self.table = scroll.inner
         self.current = None
 
     def load(self):
@@ -151,13 +155,15 @@ class SpeedTab(DataTab):
     FILE = data_path("UnitSpds.txt")
 
     def build(self):
-        box = panel(self.body, "Unit speeds on the campaign map", fill="both", expand=True)
-        tk.Label(box, bg=PANEL, fg=DIM, justify="left", anchor="w", wraplength=1000, text=(
-            "Movement points a unit type needs to cross one tile of each terrain on the campaign map: "
-            "lower is faster. 1000 means the unit cannot cross that terrain. An army moves at the pace "
-            "of its slowest unit type.")).pack(anchor="w", pady=(2, 10))
-        self.table = tk.Frame(box, bg=PANEL)
-        self.table.pack(anchor="w")
+        card = Card(self.body, "Unit speeds on the campaign map")
+        card.pack(fill="both", expand=True)
+        wrap_label(card.body, (
+            "Movement points a unit type needs to cross one tile of each terrain: lower is faster, and 1000 "
+            "means it cannot cross. An army moves at the pace of its slowest unit type.")).pack(fill="x",
+                                                                                              pady=(0, PAD))
+        scroll = ScrollFrame(card.body, horizontal=True)
+        scroll.pack(fill="both", expand=True)
+        self.table = scroll.inner
 
     def load(self):
         self.lines, self.rows = parse_speeds(self.text)
@@ -215,28 +221,31 @@ class FormationTab(DataTab):
     FILE = data_path("formations.csv")
 
     def build(self):
-        left = panel(self.body, "Formation", side="left", fill="y")
-        self.list = listbox(left, width=26)
+        _, left, right = split(self.body, left_width=230, min_left=160)
+        tk.Label(left.body, text="Formation", bg=SURFACE, fg=TEXT, font="Heading", anchor="w").pack(fill="x")
+        self.list = listbox(left.body)
         self.list.bind("<<ListboxSelect>>", lambda e: self.show())
-        right = panel(self.body, None, side="left", fill="both", expand=True, padx=(10, 0))
-        self.title = tk.Label(right, text="", bg=PANEL, fg=GOLD, font=("Georgia", 15, "bold"))
-        self.title.pack(anchor="w")
-        self.sub = tk.Label(right, text="", bg=PANEL, fg=DIM, anchor="w")
-        self.sub.pack(anchor="w")
-        row = tk.Frame(right, bg=PANEL)
-        row.pack(anchor="w", pady=8)
-        tk.Label(row, text="Depth bonus:", bg=PANEL, fg=TEXT).pack(side="left")
-        self.depth_holder = tk.Frame(row, bg=PANEL)
-        self.depth_holder.pack(side="left", padx=6)
-        tk.Label(row, text="(extra punch for deep formations)", bg=PANEL, fg=DIM).pack(side="left")
-        tk.Label(right, bg=PANEL, fg=DIM, justify="left", anchor="w", wraplength=900, text=(
+        card = Card(right, None)
+        card.pack(fill="both", expand=True, padx=(PAD, 0))
+        right = card.body
+        self.title = tk.Label(right, text="", bg=SURFACE, fg=GOLD, font="Title", anchor="w")
+        self.title.pack(fill="x")
+        self.sub = tk.Label(right, text="", bg=SURFACE, fg=DIM, anchor="w")
+        self.sub.pack(fill="x")
+        row = tk.Frame(right, bg=SURFACE)
+        row.pack(anchor="w", pady=PAD)
+        tk.Label(row, text="Depth bonus", bg=SURFACE, fg=TEXT).pack(side="left")
+        self.depth_holder = tk.Frame(row, bg=SURFACE)
+        self.depth_holder.pack(side="left", padx=GAP)
+        tk.Label(row, text="extra punch for deep formations", bg=SURFACE, fg=DIM, font="Small").pack(side="left")
+        wrap_label(right, (
             "The grid is the formation seen from above. Each number is a place for one man, filled in "
-            "order from 0; -1 is an empty spot. Keep every number from 0 up used once.")
-                 ).pack(anchor="w", pady=(0, 6))
+            "order from 0; -1 is an empty spot. Every number from 0 up must be used once.")
+                   ).pack(fill="x", pady=(0, GAP))
+        self.check = tk.Label(right, text="", bg=SURFACE, fg=DIM, anchor="w")
+        self.check.pack(side="bottom", fill="x", pady=(GAP, 0))
         self.scroll = ScrollFrame(right, horizontal=True)
         self.scroll.pack(fill="both", expand=True)
-        self.check = tk.Label(right, text="", bg=PANEL, fg=DIM, anchor="w")
-        self.check.pack(anchor="w", pady=(6, 0))
         self.current = None
 
     def load(self):
@@ -260,7 +269,7 @@ class FormationTab(DataTab):
         self.current = f["name"]
         o = self.oforms[s[0]] if self.oforms else None
         self.title.config(text=f["name"])
-        self.sub.config(text=f"{f['comment']}  -  {f['width']} wide, {f['height']} deep")
+        self.sub.config(text=f"{f['comment']}, {f['width']} wide and {f['height']} deep")
         for w in self.depth_holder.winfo_children():
             w.destroy()
         od = strip_eol(self.olines[o["depth"]]).split(",")[0].strip() if o else ""
@@ -323,7 +332,7 @@ class FormationTab(DataTab):
             self.check.config(text=f"{n} places.  Note: {p}, as in the game's original file.", fg=DIM)
             return
         self.check.config(text=f"{n} places." + (f"  Problem: {p}." if p else ""),
-                          fg="#e0603a" if p else DIM)
+                          fg=DANGER if p else DIM)
 
     def unchanged(self, k, f):
         if not self.oforms:
