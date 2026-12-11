@@ -8,9 +8,11 @@ on with its tick box, and a setting can be switched off the same way.
 import re
 import tkinter as tk
 
-from common import DIM, PANEL, TEXT, TWEAKS
+from tkinter import ttk
+
+from common import DIM, TEXT, TWEAKS
 from datafile import split_lines
-from ui_common import CHANGED, FIELD_BG, DataTab, ScrollFrame, panel
+from ui_common import BORDER, CHANGED, GAP, MUTED, PAD, SURFACE, Card, DataTab, ScrollFrame, SearchEntry, entry, wrap_label
 
 ACTIVE = re.compile(r"^(\s*)([A-Za-z_][A-Za-z0-9_]*)([ \t]+)(\S[^\r\n]*?)([ \t]*)(\r?\n?)$")
 OFF = re.compile(r"^(\s*)//[ \t]*([A-Za-z_][A-Za-z0-9_]*)([ \t]+)(-?\d[^\r\n]*?)([ \t]*)(\r?\n?)$")
@@ -51,18 +53,19 @@ class TweaksTab(DataTab):
     FILE = TWEAKS
 
     def build(self):
-        box = panel(self.body, "Game tweaks (Tweaks.txt)", fill="both", expand=True)
-        top = tk.Frame(box, bg=PANEL)
-        top.pack(fill="x", pady=(4, 8))
-        tk.Label(top, text="Search:", bg=PANEL, fg=TEXT).pack(side="left")
+        card = Card(self.body, "Game tweaks (Tweaks.txt)")
+        card.pack(fill="both", expand=True)
+        top = tk.Frame(card.body, bg=SURFACE)
+        top.pack(fill="x", pady=(0, PAD))
         self.search = tk.StringVar()
         self.search.trace_add("write", lambda *a: self.fill())
-        tk.Entry(top, textvariable=self.search, bg=FIELD_BG, fg=TEXT, insertbackground=TEXT, relief="flat",
-                 width=24).pack(side="left", padx=6)
-        tk.Label(top, bg=PANEL, fg=DIM, text="Tick a setting to switch it on, untick to turn it into a comment. "
-                 "Most settings take effect when the game starts.").pack(side="left", padx=10)
-        self.scroll = ScrollFrame(box)
+        SearchEntry(top, self.search, "Search settings", width=28).pack(side="left")
+        wrap_label(top, "Tick a setting to switch it on, untick to turn it into a comment. Most settings take "
+                   "effect when the game starts.", font="Small").pack(side="left", fill="x", expand=True,
+                                                                     padx=(PAD, 0))
+        self.scroll = ScrollFrame(card.body)
         self.scroll.pack(fill="both", expand=True)
+        self.scroll.inner.columnconfigure(1, weight=1)
 
     def load(self):
         self.lines, self.entries = parse_tweaks(self.text)
@@ -83,22 +86,24 @@ class TweaksTab(DataTab):
             o = self.orig_by_key.get(e["key"], {})
             on = tk.BooleanVar(value=e["on"])
             val = tk.StringVar(value=e["value"])
-            key = tk.Label(self.scroll.inner, text=e["key"], bg=PANEL, anchor="w", width=26,
-                           font=("Consolas", 10))
-            entry = tk.Entry(self.scroll.inner, textvariable=val, width=16, relief="flat", bg=FIELD_BG,
-                             insertbackground=TEXT, font=("Consolas", 10))
-            chk = tk.Checkbutton(self.scroll.inner, variable=on, bg=PANEL, activebackground=PANEL,
-                                 selectcolor=FIELD_BG)
-            chk.grid(row=r, column=0, sticky="w")
-            key.grid(row=r, column=1, sticky="w")
-            entry.grid(row=r, column=2, sticky="w", padx=6, pady=1)
-            tk.Label(self.scroll.inner, text=e["desc"], bg=PANEL, fg=DIM, anchor="w", justify="left",
-                     wraplength=640).grid(row=r, column=3, sticky="w")
+            inner = self.scroll.inner
+            if r:
+                tk.Frame(inner, bg=BORDER, height=1).grid(row=2 * r - 1, column=0, columnspan=3, sticky="ew")
+            chk = ttk.Checkbutton(inner, variable=on, style="Card.TCheckbutton", takefocus=False)
+            chk.grid(row=2 * r, column=0, sticky="nw", pady=GAP)
+            text = tk.Frame(inner, bg=SURFACE)
+            text.grid(row=2 * r, column=1, sticky="ew", pady=GAP)
+            key = tk.Label(text, text=e["key"], bg=SURFACE, anchor="w", font="Mono")
+            key.pack(fill="x")
+            if e["desc"]:
+                wrap_label(text, e["desc"], fg=MUTED, font="Small").pack(fill="x")
+            box = entry(inner, val, width=14, justify="left", font="Mono")
+            box.grid(row=2 * r, column=2, sticky="ne", padx=(PAD, 2), pady=GAP)
 
-            def paint(e=e, o=o, on=on, val=val, key=key, entry=entry):
+            def paint(e=e, o=o, on=on, val=val, key=key, box=box):
                 changed_v = val.get().strip() != o.get("value", val.get().strip())
                 changed_on = on.get() != o.get("on", on.get())
-                entry.config(fg=CHANGED if changed_v else TEXT)
+                box.config(fg=CHANGED if changed_v else TEXT)
                 key.config(fg=CHANGED if changed_on or changed_v else (TEXT if on.get() else DIM))
 
             def changed(*_, e=e, on=on, val=val, paint=paint):
@@ -115,7 +120,8 @@ class TweaksTab(DataTab):
             paint()
             r += 1
         if not r:
-            tk.Label(self.scroll.inner, text="No setting matches.", bg=PANEL, fg=DIM).grid(row=0, column=0)
+            tk.Label(self.scroll.inner, text="No setting matches.", bg=SURFACE, fg=DIM).grid(row=0, column=1,
+                                                                                         sticky="w")
 
     def collect(self):
         return "".join(self.lines)

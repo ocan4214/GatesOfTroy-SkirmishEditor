@@ -32,11 +32,11 @@ SKIP_FILES = {"tutorial.txt", "tutorialdoc.txt", "eventtutorial.txt"}
 EVENT_PARTS = ["EventStart.txt", "EventTechnology.txt", "EventHarvest.txt", "EventEnd.txt"]
 
 # Colours that resemble the game's interface
-BG = "#1e1a14"
-PANEL = "#2b251c"
+BG = "#17140f"
+PANEL = "#221e17"
 GOLD = "#c9a24a"
-TEXT = "#e8dcc0"
-DIM = "#8c7f66"
+TEXT = "#e8dec6"
+DIM = "#9b8f75"
 CARD_W, CARD_H = 39, 104  # UIIcons card (the in-game army strip)
 BUILD = 104  # square BuildIcons image
 

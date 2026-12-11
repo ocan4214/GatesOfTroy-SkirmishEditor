@@ -16,9 +16,10 @@ import tkinter as tk
 import zipfile
 from tkinter import filedialog, messagebox, simpledialog
 
-from common import DIM, GOLD, HERE, PANEL, TEXT, read_text
+from common import BG, DIM, GOLD, HERE, TEXT, read_text
 from datafile import MANAGED, backup_once, backup_path, data_path, original_text, restore_original
-from ui_common import button, listbox, panel
+from ui_common import (CHANGED, FIELD_BG, GAP, MUTED, PAD, SURFACE, ActionBar, Card, button, listbox, split,
+                       wrap_label)
 
 PROFILE_DIR = os.path.join(HERE, "profiles")
 NOTE = "profile.txt"
@@ -40,30 +41,51 @@ def safe_name(name):
 
 class ProfilesTab(tk.Frame):
     def __init__(self, master, app):
-        super().__init__(master, bg="#1e1a14", padx=10, pady=10)
+        super().__init__(master, bg=BG, padx=PAD, pady=PAD)
         self.app = app
-        left = panel(self, "Profiles", side="left", fill="y")
-        self.list = listbox(left, width=30)
+        self.bar = ActionBar(self)
+        self.bar.pack(side="bottom", fill="x", pady=(PAD, 0))
+        self.bar.button("Back to the original game", self.vanilla, style="Danger.TButton")
+        self.bar.button("Import .zip...", self.import_zip)
+        self.bar.set("Restart the game after switching profiles.")
+
+        _, left, right = split(self, left_width=260)
+        tk.Label(left.body, text="Profiles", bg=SURFACE, fg=TEXT, font="Heading", anchor="w").pack(fill="x")
+        button(left.body, "Save as profile...", self.save_profile, primary=True).pack(
+            side="bottom", fill="x", pady=(GAP, 0))
+        self.list = listbox(left.body)
         self.list.bind("<<ListboxSelect>>", lambda e: self.show())
-        right = panel(self, None, side="left", fill="both", expand=True, padx=(10, 0))
-        tk.Label(right, text="Current game files", bg=PANEL, fg=GOLD, font=("Georgia", 13, "bold")).pack(anchor="w")
-        self.state = tk.Label(right, text="", bg=PANEL, fg=TEXT, justify="left", anchor="w", font=("Consolas", 10))
-        self.state.pack(anchor="w", pady=(4, 12))
-        tk.Label(right, text="Selected profile", bg=PANEL, fg=GOLD, font=("Georgia", 13, "bold")).pack(anchor="w")
-        self.info = tk.Label(right, text="", bg=PANEL, fg=TEXT, justify="left", anchor="w", wraplength=800)
-        self.info.pack(anchor="w", pady=(4, 12))
-        tk.Label(right, bg=PANEL, fg=DIM, justify="left", anchor="w", wraplength=800, text=(
-            "Save the game files you have changed as a profile, switch between profiles, or go back to "
-            "the original game. Export a profile to a .zip to share it; it holds only the text data "
-            "files, never game graphics. Restart the game after switching.")).pack(anchor="w")
-        bar = tk.Frame(right, bg=PANEL)
-        bar.pack(side="bottom", fill="x", pady=(10, 0))
-        button(bar, "Apply profile", self.apply, primary=True)
-        button(bar, "Save current files as profile...", self.save_profile)
-        button(bar, "Back to the original game", self.vanilla)
-        button(bar, "Delete profile", self.delete)
-        button(bar, "Export .zip...", self.export)
-        button(bar, "Import .zip...", self.import_zip)
+
+        page = tk.Frame(right, bg=BG)
+        page.pack(fill="both", expand=True, padx=(PAD, 0))
+        prof = Card(page, None)
+        prof.pack(fill="x")
+        self.name = tk.Label(prof.body, text="", bg=SURFACE, fg=GOLD, font="Title", anchor="w")
+        self.name.pack(fill="x")
+        self.info = wrap_label(prof.body, "", fg=TEXT)
+        self.info.pack(fill="x", pady=(4, 0))
+        tools = tk.Frame(prof.body, bg=SURFACE)
+        tools.pack(fill="x", pady=(PAD, 0))
+        self.apply_btn = button(tools, "Apply profile", self.apply, primary=True)
+        self.apply_btn.pack(side="left")
+        self.export_btn = button(tools, "Export .zip...", self.export)
+        self.export_btn.pack(side="left", padx=(GAP // 2, 0))
+        self.delete_btn = button(tools, "Delete", self.delete, style="Danger.TButton")
+        self.delete_btn.pack(side="left", padx=(GAP // 2, 0))
+
+        files = Card(page, "Game files now")
+        files.pack(fill="x", pady=(PAD, 0))
+        self.state = {}
+        for r, name in enumerate(MANAGED):
+            tk.Label(files.body, text=name, bg=SURFACE, fg=TEXT, font="Mono", anchor="w").grid(
+                row=r, column=0, sticky="w", pady=2)
+            pill = tk.Label(files.body, text="", padx=8, pady=1, font="Small")
+            pill.grid(row=r, column=1, sticky="w", padx=(PAD * 2, 0), pady=2)
+            self.state[name] = pill
+        wrap_label(page, (
+            "A profile keeps a copy of the game files you changed, so you can switch between sets of changes "
+            "or go back to the original game. An exported .zip holds only the text data files, never game "
+            "graphics."), bg=BG, fg=MUTED, font="Small").pack(fill="x", pady=(PAD, 0))
         self.refresh()
 
     # -- view
@@ -74,7 +96,11 @@ class ProfilesTab(tk.Frame):
 
     def refresh(self, select=None):
         ch = changed_files()
-        self.state.config(text="\n".join(f"{n:<22}{'changed' if n in ch else 'original'}" for n in MANAGED))
+        for n, pill in self.state.items():
+            if n in ch:
+                pill.config(text="changed", bg="#4a3a14", fg=CHANGED)
+            else:
+                pill.config(text="original", bg=FIELD_BG, fg=DIM)
         names = self.profiles()
         self.list.delete(0, "end")
         for n in names:
@@ -91,15 +117,20 @@ class ProfilesTab(tk.Frame):
 
     def show(self):
         name = self.selected()
+        for b in (self.apply_btn, self.export_btn, self.delete_btn):
+            b.state(["!disabled"] if name else ["disabled"])
         if not name:
-            self.info.config(text="No profiles yet. Change some files, then use \"Save current files as profile\".")
+            self.name.config(text="No profile selected", fg=DIM)
+            self.info.config(text="No profiles yet. Change and save some files in the other tabs, then press "
+                                  "\"Save as profile\".")
             return
         d = os.path.join(PROFILE_DIR, name)
         files = [f for f in MANAGED if os.path.exists(os.path.join(d, f))]
         note = ""
         if os.path.exists(os.path.join(d, NOTE)):
             note = read_text(os.path.join(d, NOTE)).strip()
-        self.info.config(text=f"{name}\nFiles: {', '.join(files) or 'none'}" + (f"\n\n{note}" if note else ""))
+        self.name.config(text=name, fg=GOLD)
+        self.info.config(text=f"Files: {', '.join(files) or 'none'}" + (f"\n\n{note}" if note else ""))
 
     # -- actions
     def unsaved_ok(self):

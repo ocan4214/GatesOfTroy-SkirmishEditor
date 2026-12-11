@@ -67,7 +67,7 @@ Edits `data/Squads.txt`, the file that holds every unit's stats.
   armour, damage and morale, with their level 1-4 bonuses.
 - Changed values are shown in gold, and edited units are marked in the list.
 - **Scale men...** multiplies `Men` for many units at once, capped at 232.
-- **Save to game**, **Discard unsaved changes**, **Reset this unit**, and
+- **Save to game**, **Discard changes**, **Reset this unit**, and
   **Restore original Squads.txt**.
 
 ### Buildings tab
@@ -78,14 +78,14 @@ it, garrison, wall level, upgrade levels and more. Lists of nine numbers are lab
 resources, and short notes explain the common keys. Search by name; changed buildings are
 marked with ●.
 
-### Combat modifiers tab
+### Combat tab
 
 `data/CombatModifiers.csv`: one table per unit type (Psiloi, Spears, Cavalry and so on),
 with a column for each unit type it faces. The game does not document what the 13 rows are.
 The file declares 13 rows, the same number as the terrain types, so the editor labels them
 with the terrain types. Treat that as a likely reading, not a fact.
 
-### Unit speeds tab
+### Speeds tab
 
 `data/UnitSpds.txt`: the movement points each unit type needs to cross each terrain type on
 the campaign map. Lower is faster, and 1000 means the unit cannot cross that terrain.
@@ -102,7 +102,7 @@ Every setting in `data/Tweaks.txt`, shown with the comment the developers wrote 
 A tick box turns a commented-out setting (such as `BATTLESIZE`) on, or turns a setting off.
 Search by name or description.
 
-### Mod profiles tab
+### Profiles tab
 
 - Shows which game files are changed and which are still the originals.
 - **Save current files as profile** copies the changed files into `profiles/<name>/`, with
@@ -113,7 +113,7 @@ Search by name or description.
 - **Export .zip** / **Import .zip** share profiles. A zip holds only the text data files
   (never game graphics), and only known file names are taken out of an imported zip.
 
-Every data tab has **Save to game**, **Discard unsaved changes** and **Restore original**.
+Every data tab has **Save to game**, **Discard changes** and **Restore original**.
 Changed values are shown in gold. Only the values you edit are rewritten, and the rest of
 each file stays byte for byte as it was.
 
@@ -155,7 +155,7 @@ Each backup is made once, before the editor first changes that file. Steam's
 - Starting squad size above 5 gives broken squad sizes.
 - *Desert*, *Swamp*, *Hills* and *Dunes* terrain, and walls levels 1-2, have not been
   tested in game yet. *Forest* and *Walls 3* have.
-- The Buildings, Combat modifiers, Unit speeds, Formations and Tweaks tabs write the files
+- The Buildings, Combat, Speeds, Formations and Tweaks tabs write the files
   correctly (each save changes only the edited values). The in-game effect of each kind of
   change has not been tested one by one yet.
 

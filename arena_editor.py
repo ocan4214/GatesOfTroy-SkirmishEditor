@@ -18,15 +18,18 @@ import struct
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from common import (ARENA, BG, BUILD, CARD_H, CARD_W, DIM, ENEMY_POS, ENEMY_SIDE, EVENT_PARTS, GOLD, MAPNAMES,
-                    MAPNAMES_LINE, MAX_SQUADS, PANEL, PLAYER_POS, PLAYER_SIDE, PRESET_DIR, SKIP_FILES, TEMPLATE, TEXT,
-                    BATTLE_MEN_MAX, MEN_MAX, SIZE_KEY, SIZE_MAX, Icons, ensure_icons, read_tweak, write_tweak, load_culture_map, load_proxies, load_side_types, load_squad_stats, pretty,
-                    read_text, write_text)
+from common import (ARENA, BATTLE_MEN_MAX, BG, BUILD, CARD_H, CARD_W, DIM, ENEMY_POS, ENEMY_SIDE, EVENT_PARTS,
+                    GOLD, MAPNAMES, MAPNAMES_LINE, MAX_SQUADS, MEN_MAX, PLAYER_POS, PLAYER_SIDE, PRESET_DIR, SIZE_KEY,
+                    SIZE_MAX, SKIP_FILES, TEMPLATE, TEXT, Icons, ensure_icons, load_culture_map, load_proxies,
+                    load_side_types, load_squad_stats, pretty, read_text, read_tweak, write_text, write_tweak)
 from buildings_editor import BuildingsTab
 from profiles import ProfilesTab
 from stats_editor import StatsEditor
 from tables_editor import CombatTab, FormationTab, SpeedTab
 from tweaks_editor import TweaksTab
+from ui_common import (BORDER, DANGER, DANGER_BG, ENEMY, FIELD_BG, GAP, PAD, PLAYER, SUNKEN, SURFACE, ActionBar, Card,
+                       Flow, ScrollFrame, SearchEntry, Segmented, Tooltip, _autohide, apply_theme, button, field,
+                       make_scrollable, split, wrap_label)
 
 # ---------------------------------------------------------------- scenario generation
 def build_armies_txt(player, enemy):
@@ -181,39 +184,41 @@ def generate(player, enemy, player_type, enemy_type, enemy_passive, walls=0, ter
 
 
 # ---------------------------------------------------------------- interface
-class ArmyStrip(tk.Frame):
-    """An army strip of unit cards side by side, as in the game."""
+class ArmyStrip(Card):
+    """An army strip of unit cards side by side, as in the game. The cards wrap onto more
+    rows when the window is narrow."""
 
     PAD = 3
-    PER_ROW = 16  # cards per row; a larger army limit adds rows
 
     def __init__(self, master, app, title, default_type, accent):
-        super().__init__(master, bg=PANEL, highlightthickness=1, highlightbackground=GOLD, padx=10, pady=8)
+        super().__init__(master, title, title_fg=accent)
         self.app = app
         self.squads = []
         self.hover = None
+        self.per_row = 16
 
-        head = tk.Frame(self, bg=PANEL)
-        head.pack(fill="x")
-        tk.Label(head, text=title, bg=PANEL, fg=accent, font=("Georgia", 13, "bold")).pack(side="left")
-        tk.Label(head, text="   Culture:", bg=PANEL, fg=TEXT).pack(side="left")
+        tk.Label(self.tools, text="Culture", bg=SURFACE, fg=DIM, font="Small").pack(side="left", padx=(0, 6))
         self.side_type = tk.StringVar(value=default_type)
-        cb = ttk.Combobox(head, textvariable=self.side_type, values=app.side_types, state="readonly", width=14)
-        cb.pack(side="left", padx=4)
+        cb = ttk.Combobox(self.tools, textvariable=self.side_type, values=app.side_types, state="readonly",
+                          width=13)
+        cb.pack(side="left")
         cb.bind("<<ComboboxSelected>>", lambda e: (self.redraw(), app.on_culture_change(self)))
-        self.count = tk.Label(head, text="", bg=PANEL, fg=TEXT)
-        self.count.pack(side="right")
 
-        w = self.PER_ROW * (CARD_W + self.PAD) + self.PAD
-        self.canvas = tk.Canvas(self, width=w, height=CARD_H + 2 * self.PAD, bg="#0f0d0a", highlightthickness=0)
-        self.canvas.pack(pady=(8, 4), anchor="w")
+        self.canvas = tk.Canvas(self.body, width=CARD_W + 2 * self.PAD, height=CARD_H + 2 * self.PAD, bg=SUNKEN,
+                                highlightthickness=0, bd=0)
+        self.canvas.pack(fill="x")
+        self.canvas.bind("<Configure>", self.on_resize)
         self.canvas.bind("<Motion>", self.on_motion)
         self.canvas.bind("<Leave>", lambda e: self.set_hover(None))
         self.canvas.bind("<Button-1>", self.on_click)
         self.canvas.bind("<Button-3>", self.on_click)
 
-        self.summary = tk.Label(self, text="", bg=PANEL, fg=DIM, anchor="w", justify="left")
-        self.summary.pack(fill="x")
+        info = tk.Frame(self.body, bg=SURFACE)
+        info.pack(fill="x", pady=(GAP, 0))
+        self.count = tk.Label(info, text="", bg=SURFACE, fg=TEXT, anchor="w")
+        self.count.pack(side="left")
+        self.summary = wrap_label(self.body, "", fg=DIM, font="Small")
+        self.summary.pack(fill="x", pady=(2, 0))
         self.redraw()
 
     # -- data
@@ -233,23 +238,29 @@ class ArmyStrip(tk.Frame):
         self.redraw()
 
     # -- drawing
+    def on_resize(self, e):
+        per_row = max(1, (e.width - self.PAD) // (CARD_W + self.PAD))
+        if per_row != self.per_row:
+            self.per_row = per_row
+            self.redraw()
+
     def slot_xy(self, i):
-        row, col = divmod(i, self.PER_ROW)
+        row, col = divmod(i, self.per_row)
         return self.PAD + col * (CARD_W + self.PAD), self.PAD + row * (CARD_H + self.PAD)
 
     def slot_at(self, x, y):
         col = int((x - self.PAD) // (CARD_W + self.PAD))
         row = int((y - self.PAD) // (CARD_H + self.PAD))
-        i = row * self.PER_ROW + col
-        return i if 0 <= col < self.PER_ROW and 0 <= i < len(self.squads) else None
+        i = row * self.per_row + col
+        return i if 0 <= col < self.per_row and 0 <= i < len(self.squads) else None
 
     def redraw(self):
         c = self.canvas
         c.delete("all")
-        limit = self.app.limit()
-        rows = max(1, -(-max(limit, len(self.squads)) // self.PER_ROW))
+        slots = max(self.app.limit(), len(self.squads))
+        rows = max(1, -(-slots // self.per_row))
         c.configure(height=rows * (CARD_H + self.PAD) + self.PAD)
-        for i in range(max(limit, len(self.squads))):
+        for i in range(slots):
             x, y = self.slot_xy(i)
             if i < len(self.squads):
                 real = self.real(self.squads[i])
@@ -259,32 +270,33 @@ class ArmyStrip(tk.Frame):
                 if img:
                     c.create_image(x, y, image=img, anchor="nw")
                 else:
-                    c.create_rectangle(x, y, x + CARD_W, y + CARD_H, fill="#4a3b26", outline=GOLD)
-                    c.create_text(x + CARD_W / 2, y + CARD_H / 2, text=pretty(real)[:10], fill=TEXT,
-                                  width=CARD_W - 2, font=("Segoe UI", 7))
+                    c.create_rectangle(x, y, x + CARD_W, y + CARD_H, fill=FIELD_BG,
+                                       outline=GOLD if i == self.hover else BORDER)
+                    c.create_text(x + CARD_W / 2, y + CARD_H / 2, text=pretty(real), fill=TEXT,
+                                  width=CARD_W - 4, font="Tiny")
             else:
-                c.create_rectangle(x, y, x + CARD_W, y + CARD_H, fill="#14110d", outline="#3a3226")
-            if i >= MAX_SQUADS and i < len(self.squads):  # beyond the game's own 16: mark as experimental
-                c.create_rectangle(x, y, x + CARD_W, y + CARD_H, outline="#e0603a", width=2)
+                c.create_rectangle(x, y, x + CARD_W - 1, y + CARD_H - 1, fill="#1a1611", outline="#2a251d")
 
         men = [int(self.app.stats.get(self.real(p), {}).get("Men", "0") or 0) for p in self.squads]
-        in_game = f"{sum(self.app.men_in_game(m) for m in men)} men in game"
+        in_game = sum(self.app.men_in_game(m) for m in men)
+        listed = f"  ({sum(men)} listed in Squads.txt)" if sum(men) != in_game else ""
         self.app.check_limits()
-        self.count.config(text=f"{len(self.squads)}/{self.app.limit()} squads   ·   {sum(men)} men in file   ·   {in_game}")
+        self.count.config(text=f"{len(self.squads)} of {self.app.limit()} squads   {in_game} men{listed}")
         types = {}
         for p in self.squads:
             t = self.app.stats.get(self.real(p), {}).get("Type", "?")
             types[t] = types.get(t, 0) + 1
-        self.summary.config(text="  ".join(f"{t}: {n}" for t, n in sorted(types.items())) or
-                            "Empty army. Click a unit on the left to add it.")
+        self.summary.config(text=", ".join(f"{n} {t}" for t, n in sorted(types.items(), key=lambda kv: -kv[1]))
+                            or "Empty. Click a unit in the list to add it; click a card here to remove it.")
 
     # -- mouse
     def set_hover(self, i):
         if i != self.hover:
             self.hover = i
             self.redraw()
+            self.canvas.configure(cursor="hand2" if i is not None else "")
         if i is not None:
-            self.app.describe(self.real(self.squads[i]), "Click: remove")
+            self.app.describe(self.real(self.squads[i]), "click to remove")
 
     def on_motion(self, e):
         self.set_hover(self.slot_at(e.x, e.y))
@@ -298,14 +310,16 @@ class ArmyStrip(tk.Frame):
 
 
 class App(tk.Tk):
-    COLS = 4
+    CELL_W, CELL_H = BUILD + GAP, BUILD + 38  # one unit in the catalogue
 
     def __init__(self):
         super().__init__()
         self.title("Gates of Troy - Battle Arena Editor")
-        self.configure(bg=BG)
-        self.geometry("1300x800")
-        self.minsize(1240, 760)
+        apply_theme(self)
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        w, h = min(1360, sw - 60), min(860, sh - 100)
+        self.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}")
+        self.minsize(820, 560)
 
         self.proxies = load_proxies()
         self.max_squads = tk.IntVar(value=MAX_SQUADS)
@@ -324,133 +338,130 @@ class App(tk.Tk):
             ok = False
         self.icons = Icons(ok)
 
-        style = ttk.Style(self)
-        style.theme_use("clam")
-        style.configure("TCombobox", fieldbackground="#3a3226", background=PANEL, foreground=TEXT)
-        style.map("TCombobox", fieldbackground=[("readonly", "#3a3226")], foreground=[("readonly", TEXT)])
-
-        style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", background=PANEL, foreground=TEXT, padding=(16, 6),
-                        font=("Georgia", 11, "bold"))
-        style.map("TNotebook.Tab", background=[("selected", GOLD)], foreground=[("selected", "#1e1a14")])
         self.tabs = ttk.Notebook(self)
         self.tabs.pack(fill="both", expand=True)
 
-        root = tk.Frame(self.tabs, bg=BG, padx=10, pady=10)
+        root = tk.Frame(self.tabs, bg=BG, padx=PAD, pady=PAD)
         self.tabs.add(root, text="Arena")
 
-        # ---- left: unit catalogue
-        left = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground=GOLD, padx=8, pady=8)
-        left.pack(side="left", fill="y")
-        tk.Label(left, text="Units", bg=PANEL, fg=GOLD, font=("Georgia", 13, "bold")).pack(anchor="w")
+        self.bar = ActionBar(root)
+        self.bar.pack(side="bottom", fill="x", pady=(PAD, 0))
+        self.bar.button("Create arena", self.on_generate, primary=True)
+        self.bar.button("Remove arena", self.on_remove, style="Danger.TButton")
 
-        f1 = tk.Frame(left, bg=PANEL)
-        f1.pack(fill="x", pady=(6, 2))
-        tk.Label(f1, text="Search:", bg=PANEL, fg=TEXT).pack(side="left")
+        _, left, right = split(root, left_width=4 * self.CELL_W + 60, min_left=self.CELL_W + 60, min_right=420)
+
+        # ---- left: unit catalogue
+        left.title = tk.Label(left.body, text="Units", bg=SURFACE, fg=TEXT, font="Heading", anchor="w")
+        left.title.pack(fill="x")
         self.filter = tk.StringVar()
         self.filter.trace_add("write", lambda *a: self.fill_catalog())
-        tk.Entry(f1, textvariable=self.filter, bg="#3a3226", fg=TEXT, insertbackground=TEXT,
-                 relief="flat", width=16).pack(side="left", padx=4)
-        tk.Label(f1, text="Type:", bg=PANEL, fg=TEXT).pack(side="left")
+        SearchEntry(left.body, self.filter, "Search units").pack(fill="x", pady=(GAP, 0))
+
+        opts = Flow(left.body, gap=PAD, row_gap=GAP)
+        opts.pack(fill="x", pady=(GAP, 0))
         self.type_filter = tk.StringVar(value="All")
         types = ["All"] + sorted({s.get("Type", "?") for s in self.stats.values()})
-        cb = ttk.Combobox(f1, textvariable=self.type_filter, values=types, state="readonly", width=11)
-        cb.pack(side="left", padx=4)
-        cb.bind("<<ComboboxSelected>>", lambda e: self.fill_catalog())
 
-        f2 = tk.Frame(left, bg=PANEL)
-        f2.pack(fill="x", pady=2)
-        tk.Label(f2, text="Add to:", bg=PANEL, fg=TEXT).pack(side="left")
+        def type_box(p):
+            cb = ttk.Combobox(p, textvariable=self.type_filter, values=types, state="readonly", width=11)
+            cb.bind("<<ComboboxSelected>>", lambda e: self.fill_catalog())
+            return cb
+
         self.target = tk.StringVar(value="player")
-        for val, txt in (("player", "My army"), ("enemy", "Enemy")):
-            tk.Radiobutton(f2, text=txt, value=val, variable=self.target, command=self.fill_catalog,
-                           bg=PANEL, fg=TEXT, selectcolor="#3a3226", activebackground=PANEL,
-                           activeforeground=TEXT).pack(side="left")
-        tk.Label(f2, text="  Count:", bg=PANEL, fg=TEXT).pack(side="left")
         self.qty = tk.IntVar(value=1)
-        tk.Spinbox(f2, from_=1, to=MAX_SQUADS, textvariable=self.qty, width=3, bg="#3a3226", fg=TEXT,
-                   buttonbackground=PANEL, relief="flat").pack(side="left", padx=4)
+        opts.add(field(opts, "Add to", lambda p: Segmented(
+                     p, self.target, (("player", "My army"), ("enemy", "Enemy")), command=self.fill_catalog,
+                     colors={"player": PLAYER, "enemy": ENEMY})),
+                 field(opts, "Type", type_box),
+                 field(opts, "Count", lambda p: ttk.Spinbox(p, from_=1, to=MAX_SQUADS, textvariable=self.qty,
+                                                            width=3)))
 
-        cat_w = self.COLS * (BUILD + 8) + 4
-        holder = tk.Frame(left, bg=PANEL)
-        holder.pack(fill="both", expand=True, pady=(6, 0))
-        self.cat = tk.Canvas(holder, width=cat_w, bg="#0f0d0a", highlightthickness=0)
-        sb = tk.Scrollbar(holder, orient="vertical", command=self.cat.yview)
-        self.cat.configure(yscrollcommand=sb.set)
+        holder = tk.Frame(left.body, bg=SUNKEN, highlightthickness=1, highlightbackground=BORDER)
+        holder.pack(fill="both", expand=True, pady=(GAP, 0))
+        self.cat = tk.Canvas(holder, width=self.CELL_W, bg=SUNKEN, highlightthickness=0, bd=0)
+        sb = ttk.Scrollbar(holder, orient="vertical", command=self.cat.yview)
+        self.cat.configure(yscrollcommand=lambda lo, hi: _autohide(sb, lo, hi, side="right", fill="y"))
         self.cat.pack(side="left", fill="both", expand=True)
-        sb.pack(side="left", fill="y")
+        make_scrollable(self.cat)
+        self.cat.bind("<Configure>", lambda e: self.fill_catalog(keep_view=True) if self.cat_cols() != self._cols
+                      else None)
         self.cat.bind("<Button-1>", self.on_catalog_click)
         self.cat.bind("<Motion>", self.on_catalog_motion)
-        self.cat.bind_all("<MouseWheel>", lambda e: self.cat.yview_scroll(-e.delta // 120, "units"))
+        self.cat.bind("<Leave>", lambda e: self.cat.delete("hover"))
         self.cat_items = []  # (x0, y0, x1, y1, real)
+        self._cols = 0
 
-        # ---- right: armies
-        right = tk.Frame(root, bg=BG)
-        right.pack(side="left", fill="both", expand=True, padx=(10, 0))
-        self.player = ArmyStrip(right, self, "My army", "Spartan", "#e06b5b")
+        # ---- right: armies and battle settings, scrolling when the window is short
+        scroll = ScrollFrame(right, bg=BG)
+        scroll.pack(fill="both", expand=True)
+        page = tk.Frame(scroll.inner, bg=BG)
+        page.pack(fill="x", padx=(PAD, 2))
+
+        head = tk.Frame(page, bg=BG)
+        head.pack(fill="x", pady=(0, GAP))
+        tools = Flow(head, bg=BG, gap=GAP // 2, row_gap=GAP // 2, align="right")
+        tools.pack(fill="x")
+        tools.add(*[button(tools, t, c, style="TButton") for t, c in (
+            ("Random battle", self.random_battle),
+            ("Clear armies", lambda: (self.player.clear(), self.enemy.clear())),
+            ("Load setup...", self.on_load),
+            ("Save setup...", self.on_save))])
+
+        self.player = ArmyStrip(page, self, "My army", "Spartan", PLAYER)
         self.player.pack(fill="x")
-        vs = tk.Label(right, text="⚔  versus  ⚔", bg=BG, fg=GOLD, font=("Georgia", 14, "bold"))
-        vs.pack(pady=8)
-        self.enemy = ArmyStrip(right, self, "Enemy army", "Persian", "#6b8fe0")
+        vs = tk.Frame(page, bg=BG)
+        vs.pack(fill="x", pady=GAP)
+        tk.Frame(vs, bg=BORDER, height=1).place(relx=0, rely=0.5, relwidth=1)
+        tk.Label(vs, text="VS", bg=BG, fg=DIM, font="Caption", padx=GAP).pack()
+        self.enemy = ArmyStrip(page, self, "Enemy army", "Persian", ENEMY)
         self.enemy.pack(fill="x")
 
-        self.warning = tk.Label(right, text="", bg=BG, fg="#e0603a", anchor="w", justify="left",
-                                wraplength=760, font=("Segoe UI", 10, "bold"))
-        self.warning.pack(fill="x", pady=(12, 0))
-        self.info = tk.Label(right, text="", bg=BG, fg=TEXT, anchor="w", justify="left",
-                             font=("Segoe UI", 10))
-        self.info.pack(fill="x", pady=(12, 0))
+        self.warning = tk.Frame(page, bg=DANGER_BG, highlightthickness=1, highlightbackground="#5a3020")
+        self.warning_text = wrap_label(self.warning, "", fg=DANGER, bg=DANGER_BG, pad=4)
+        self.warning_text.pack(fill="x", padx=PAD, pady=GAP)
+        self.warning_after = self.enemy
 
-        bottom = tk.Frame(right, bg=BG)
-        bottom.pack(side="bottom", fill="x")
-        opts = tk.Frame(right, bg=BG)  # options row above the buttons
-        opts.pack(side="bottom", fill="x", pady=(0, 8))
-        self.passive = tk.BooleanVar(value=True)
-        lim = tk.Frame(opts, bg=BG)
-        lim.pack(side="left", padx=(0, 16))
-        tk.Label(lim, text="Squads per army:", bg=BG, fg=TEXT).pack(side="left")
-        tk.Spinbox(lim, from_=1, to=MAX_SQUADS, textvariable=self.max_squads, width=3, bg="#3a3226", fg=TEXT,
-                   buttonbackground=PANEL, relief="flat", command=self.on_limit_change).pack(side="left", padx=4)
-        tk.Label(lim, text=f"(max {MAX_SQUADS})", bg=BG, fg=DIM).pack(side="left")
-        size = tk.Frame(opts, bg=BG)
-        size.pack(side="left", padx=(0, 16))
-        tk.Label(size, text="Starting squad size:", bg=BG, fg=TEXT).pack(side="left")
-        tk.Spinbox(size, from_=0, to=SIZE_MAX, textvariable=self.size_level, width=2, bg="#3a3226", fg=TEXT,
-                   buttonbackground=PANEL, relief="flat", state="readonly", readonlybackground="#3a3226",
-                   command=self.on_size_change).pack(side="left", padx=4)
-        tk.Label(size, text=f"(0 = 50% ... {SIZE_MAX} = 100% of Men)", bg=BG, fg=DIM).pack(side="left")
-        tk.Checkbutton(opts, text="Enemy holds position (passive)", variable=self.passive, bg=BG, fg=TEXT,
-                       selectcolor="#3a3226", activebackground=BG, activeforeground=TEXT).pack(side="left")
-        opts2 = tk.Frame(right, bg=BG)  # battlefield row above the options
-        opts2.pack(side="bottom", fill="x", pady=(0, 6))
+        settings = Card(page, "Battle")
+        settings.pack(fill="x", pady=(PAD, 0))
+        self.settings = settings
+        flow = Flow(settings.body, gap=PAD * 2, row_gap=PAD)
+        flow.pack(fill="x")
         self.walls = tk.StringVar(value=WALL_LEVELS[0])
-        wl = tk.Frame(opts2, bg=BG)
-        wl.pack(side="left", padx=(0, 16))
-        tk.Label(wl, text="Enemy city:", bg=BG, fg=TEXT).pack(side="left")
-        ttk.Combobox(wl, textvariable=self.walls, values=WALL_LEVELS, state="readonly",
-                     width=20).pack(side="left", padx=4)
         self.terrain = tk.StringVar(value=TERRAIN_NAMES[0])
-        tl = tk.Frame(opts2, bg=BG)
-        tl.pack(side="left")
-        tk.Label(tl, text="Terrain:", bg=BG, fg=TEXT).pack(side="left")
-        ttk.Combobox(tl, textvariable=self.terrain, values=TERRAIN_NAMES, state="readonly",
-                     width=11).pack(side="left", padx=4)
+        self.passive = tk.BooleanVar(value=True)
 
-        def btn(text, cmd, primary=False):
-            b = tk.Button(bottom, text=text, command=cmd, relief="flat", padx=12, pady=6,
-                          bg=GOLD if primary else "#3a3226", fg="#1e1a14" if primary else TEXT,
-                          activebackground="#e0bb63", font=("Segoe UI", 10, "bold" if primary else "normal"))
-            b.pack(side="right", padx=3)
+        def limit_box(p):
+            s = ttk.Spinbox(p, from_=1, to=MAX_SQUADS, textvariable=self.max_squads, width=3,
+                            command=self.on_limit_change)
+            s.bind("<KeyRelease>", lambda e: self.on_limit_change())
+            return s
 
-        btn("Create arena", self.on_generate, primary=True)
-        btn("Remove arena", self.on_remove)
-        btn("Save", self.on_save)
-        btn("Load", self.on_load)
-        btn("Clear armies", lambda: (self.player.clear(), self.enemy.clear()))
-        btn("Random battle", self.random_battle)
+        size = field(flow, "Starting squad size",
+                     lambda p: ttk.Spinbox(p, from_=0, to=SIZE_MAX, textvariable=self.size_level, width=3,
+                                           state="readonly", command=self.on_size_change),
+                     hint="")
+        self.size_hint = size.hint
+        Tooltip(size, "StartingArmySize in Tweaks.txt. Each squad fields (5 + level) tenths of its Men: "
+                      "0 = 50%, 5 = 100%. This setting applies to every map, not only the arena.")
+        passive = tk.Frame(flow, bg=SURFACE)
+        tk.Label(passive, text=" ", bg=SURFACE, font="Small").pack(anchor="w")
+        ttk.Checkbutton(passive, text="Enemy holds position", variable=self.passive,
+                        style="Card.TCheckbutton").pack(anchor="w", pady=(2, 0))
+        Tooltip(passive, "The enemy side is passive and waits for your attack.")
+        flow.add(field(flow, "Enemy city (siege)",
+                       lambda p: ttk.Combobox(p, textvariable=self.walls, values=WALL_LEVELS, state="readonly",
+                                              width=20)),
+                 field(flow, "Terrain", lambda p: ttk.Combobox(p, textvariable=self.terrain, values=TERRAIN_NAMES,
+                                                               state="readonly", width=12)),
+                 field(flow, "Squads per army", limit_box, hint=f"max {MAX_SQUADS}"),
+                 size, passive)
+        self.update_size_hint()
 
         if not self.icons.enabled:
             self.status("Icons could not be loaded (Pillow may be missing: pip install pillow). Using text cards.")
+        else:
+            self.status("Point at a unit to see its stats.")
         self.fill_catalog()
 
         self.stats_tab = StatsEditor(self.tabs, self)
@@ -458,9 +469,9 @@ class App(tk.Tk):
         self.buildings_tab = BuildingsTab(self.tabs, self)
         self.tabs.add(self.buildings_tab, text="Buildings")
         self.combat_tab = CombatTab(self.tabs, self)
-        self.tabs.add(self.combat_tab, text="Combat modifiers")
+        self.tabs.add(self.combat_tab, text="Combat")
         self.speed_tab = SpeedTab(self.tabs, self)
-        self.tabs.add(self.speed_tab, text="Unit speeds")
+        self.tabs.add(self.speed_tab, text="Speeds")
         self.formation_tab = FormationTab(self.tabs, self)
         self.tabs.add(self.formation_tab, text="Formations")
         self.tweaks_tab = TweaksTab(self.tabs, self)
@@ -468,7 +479,7 @@ class App(tk.Tk):
         self.data_tabs = [self.buildings_tab, self.combat_tab, self.speed_tab, self.formation_tab,
                           self.tweaks_tab]
         self.profiles_tab = ProfilesTab(self.tabs, self)
-        self.tabs.add(self.profiles_tab, text="Mod profiles")
+        self.tabs.add(self.profiles_tab, text="Profiles")
         self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.on_tab_change())
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
@@ -501,7 +512,12 @@ class App(tk.Tk):
         if total > BATTLE_MEN_MAX:
             problems.append(f"{total} men in this battle (battles over about {BATTLE_MEN_MAX} men crash)")
         problems = list(dict.fromkeys(problems))
-        self.warning.config(text=("\u26a0 May crash: " + "; ".join(problems)) if problems else "")
+        if problems:
+            self.warning_text.config(text="This battle may crash the game: " + "; ".join(problems) + ".")
+            if not self.warning.winfo_manager():
+                self.warning.pack(fill="x", pady=(PAD, 0), after=self.warning_after)
+        elif self.warning.winfo_manager():
+            self.warning.pack_forget()
         return problems
 
     def on_size_change(self):
@@ -513,8 +529,12 @@ class App(tk.Tk):
             return
         self.status(f"Tweaks.txt: {SIZE_KEY} = {level} ({50 + 10 * level}% of Men). "
                     "Restart the game to apply; this affects every map.")
+        self.update_size_hint()
         self.player.redraw()
         self.enemy.redraw()
+
+    def update_size_hint(self):
+        self.size_hint.config(text=f"{50 + 10 * self.size_level.get()}% of Men")
 
     def on_limit_change(self):
         self.player.redraw()
@@ -544,6 +564,7 @@ class App(tk.Tk):
         except (TypeError, ValueError):
             level = 0
         self.size_level.set(max(0, min(SIZE_MAX, level)))
+        self.update_size_hint()
         self.player.redraw()
         self.enemy.redraw()
 
@@ -556,7 +577,7 @@ class App(tk.Tk):
 
     def on_close(self):
         unsaved = [name for name, t in (("Unit stats", self.stats_tab), ("Buildings", self.buildings_tab),
-                                        ("Combat modifiers", self.combat_tab), ("Unit speeds", self.speed_tab),
+                                        ("Combat", self.combat_tab), ("Speeds", self.speed_tab),
                                         ("Formations", self.formation_tab), ("Tweaks", self.tweaks_tab))
                    if t.has_unsaved()]
         if unsaved and not messagebox.askyesno(
@@ -635,72 +656,86 @@ class App(tk.Tk):
                 return p
         return None
 
-    def status(self, text):
-        self.info.config(text=text)
+    def status(self, text, fg=DIM):
+        self.bar.set(text, fg)
 
     def describe(self, real, hint=""):
         s = self.stats.get(real, {})
-        self.status(f"{pretty(real)}    Type: {s.get('Type', '?')}    Men: {s.get('Men', '?')}    "
-                    f"Rating: {s.get('Rating', '?')}    Battle rating: {s.get('BattleRating', '?')}    "
-                    f"Speed: {s.get('Speed', '?')}" + (f"      ({hint})" if hint else ""))
+        self.status(f"{pretty(real)}:  {s.get('Type', '?')},  {s.get('Men', '?')} men,  "
+                    f"rating {s.get('Rating', '?')},  battle rating {s.get('BattleRating', '?')},  "
+                    f"speed {s.get('Speed', '?')}" + (f"   ({hint})" if hint else ""), TEXT)
 
     def on_culture_change(self, panel):
         if panel is self.target_panel():
             self.fill_catalog()
 
     # -- catalogue
-    def fill_catalog(self):
+    def cat_cols(self):
+        return max(1, (self.cat.winfo_width() - GAP) // self.CELL_W)
+
+    def fill_catalog(self, keep_view=False):
         panel = self.target_panel()
         cmap = self.culture(panel.side_type.get())
         f = self.filter.get().lower()
         tf = self.type_filter.get()
         reals = sorted(set(cmap.values()) & set(self.stats),
                        key=lambda r: int(re.match(r"\d*", self.stats[r].get("IconID", "")).group() or 999))
+        reals = [r for r in reals if (not f or f in r.lower() or f in pretty(r).lower())
+                 and (tf == "All" or self.stats[r].get("Type") == tf)]
         c = self.cat
         c.delete("all")
         self.cat_items = []
-        n = 0
-        for real in reals:
-            if f and f not in real.lower() and f not in pretty(real).lower():
-                continue
-            if tf != "All" and self.stats[real].get("Type") != tf:
-                continue
-            col, row = n % self.COLS, n // self.COLS
-            x, y = 4 + col * (BUILD + 8), 4 + row * (BUILD + 26)
+        self._cols = cols = self.cat_cols()
+        width = max(c.winfo_width(), self.CELL_W)
+        x0 = max(GAP // 2, (width - cols * self.CELL_W + GAP) // 2)
+        for n, real in enumerate(reals):
+            col, row = n % cols, n // cols
+            x, y = x0 + col * self.CELL_W, GAP + row * self.CELL_H
             img = self.icons.get("build", self.stats[real].get("IconID"))
             if img:
                 c.create_image(x, y, image=img, anchor="nw")
             else:
-                c.create_rectangle(x, y, x + BUILD, y + BUILD, fill="#4a3b26", outline=GOLD)
-            c.create_text(x + BUILD / 2, y + BUILD + 10, text=pretty(real), fill=TEXT, width=BUILD + 6,
-                          font=("Segoe UI", 7))
-            self.cat_items.append((x, y, x + BUILD, y + BUILD + 22, real))
-            n += 1
-        rows = (n + self.COLS - 1) // self.COLS
-        c.configure(scrollregion=(0, 0, self.COLS * (BUILD + 8), rows * (BUILD + 26) + 8))
-        c.yview_moveto(0)
+                c.create_rectangle(x, y, x + BUILD, y + BUILD, fill=FIELD_BG, outline=BORDER)
+            c.create_text(x + BUILD / 2, y + BUILD + 5, text=pretty(real), fill=TEXT, width=BUILD + 4,
+                          font="Tiny", anchor="n", justify="center")
+            self.cat_items.append((x, y, x + BUILD, y + BUILD, real))
+        if not reals:
+            c.create_text(width / 2, 40, text="No unit matches.", fill=DIM, font="TkDefaultFont")
+        rows = -(-len(reals) // cols)
+        c.configure(scrollregion=(0, 0, width, rows * self.CELL_H + GAP))
+        if not keep_view:
+            c.yview_moveto(0)
 
     def catalog_hit(self, e):
         x, y = self.cat.canvasx(e.x), self.cat.canvasy(e.y)
-        for x0, y0, x1, y1, real in self.cat_items:
-            if x0 <= x <= x1 and y0 <= y <= y1:
-                return real
+        for item in self.cat_items:
+            x0, y0, x1, y1, real = item
+            if x0 <= x <= x1 and y0 <= y <= y1 + 26:
+                return item
         return None
 
     def on_catalog_motion(self, e):
-        real = self.catalog_hit(e)
-        if real:
+        hit = self.catalog_hit(e)
+        self.cat.delete("hover")
+        self.cat.configure(cursor="hand2" if hit else "")
+        if hit:
+            x0, y0, x1, y1, real = hit
+            self.cat.create_rectangle(x0 - 2, y0 - 2, x1 + 1, y1 + 1, outline=GOLD, width=2, tags="hover")
             who = "my army" if self.target.get() == "player" else "the enemy"
-            self.describe(real, f"Click: add to {who}")
+            self.describe(real, f"click to add to {who}")
 
     def on_catalog_click(self, e):
-        real = self.catalog_hit(e)
-        if not real:
+        hit = self.catalog_hit(e)
+        if not hit:
             return
         panel = self.target_panel()
-        proxy = self.proxy_for(panel, real)
+        proxy = self.proxy_for(panel, hit[4])
+        try:
+            n = int(self.qty.get())
+        except (tk.TclError, ValueError):
+            n = 1
         if proxy:
-            panel.add(proxy, max(1, self.qty.get()))
+            panel.add(proxy, max(1, n))
 
     # -- actions
     def wall_level(self):
